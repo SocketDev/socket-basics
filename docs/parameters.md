@@ -659,10 +659,14 @@ socket-basics --images "nginx:1.27.4" --trivy-notify console
 ```
 
 ### `--trivy-disabled-rules TRIVY_DISABLED_RULES`
-Comma-separated list of Trivy rules to disable.
 
-**Example:**
+Comma-separated list of Trivy Dockerfile rule IDs or vulnerability IDs. Matching
+findings stay in `.socket.facts.json` with `action: ignore` and
+`actionReason: disabled_rule`. Basics omits them from notifications and excludes
+them when deciding whether the scan fails.
+
 ```bash
+socket-basics --dockerfiles Dockerfile --trivy-disabled-rules "DS-0029"
 socket-basics --images "nginx:1.27.4" --trivy-disabled-rules "CVE-2023-1234,CVE-2023-5678"
 ```
 
