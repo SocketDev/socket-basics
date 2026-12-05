@@ -48,19 +48,19 @@ debugger;
 _real_run = subprocess.run
 
 
-def _scan_findings(tmp_path: Path, monkeypatch, **overrides) -> set[tuple[str, str]]:
-    """Run the OpenGrep connector over APP_JS; return (rule ID, fingerprint) pairs."""
+def _run_scan(tmp_path: Path, monkeypatch, files: dict[str, str], **overrides) -> set[tuple[str, str, str]]:
     workspace = tmp_path / "workspace"
     workspace.mkdir(exist_ok=True)
-    (workspace / "app.js").write_text(APP_JS, encoding="utf-8")
+    for name, content in files.items():
+        (workspace / name).write_text(content, encoding="utf-8")
 
-    reported: set[tuple[str, str]] = set()
+    reported: set[tuple[str, str, str]] = set()
 
     def _run_and_record(cmd, **kwargs):
         result = _real_run(cmd, **kwargs)
         out_file = Path(cmd[cmd.index("--output") + 1])
         for r in json.loads(out_file.read_text() or "{}").get("results", []):
-            reported.add((r["check_id"].rsplit(".", 1)[-1], r["extra"]["fingerprint"]))
+            reported.add((Path(r["path"]).name, r["check_id"].rsplit(".", 1)[-1], r["extra"]["fingerprint"]))
         return result
 
     monkeypatch.setattr(
@@ -85,6 +85,13 @@ def _scan_findings(tmp_path: Path, monkeypatch, **overrides) -> set[tuple[str, s
     return reported
 
 
+def _scan_findings(tmp_path: Path, monkeypatch, **overrides) -> set[tuple[str, str]]:
+    return {
+        (rule, fingerprint)
+        for _, rule, fingerprint in _run_scan(tmp_path, monkeypatch, {"app.js": APP_JS}, **overrides)
+    }
+
+
 def _scan(tmp_path: Path, monkeypatch, **overrides) -> set[str]:
     """Run the OpenGrep connector over APP_JS and return the reported rule IDs."""
     return {rule for rule, _ in _scan_findings(tmp_path, monkeypatch, **overrides)}
@@ -100,6 +107,7 @@ def test_allowlist_limits_findings_to_enabled_rules(tmp_path, monkeypatch):
         tmp_path,
         monkeypatch,
         javascript_enabled_rules="js-code-injection-eval,js-weak-hash-md5",
+        all_rules_enabled="false",
     )
     assert reported == {"js-code-injection-eval", "js-weak-hash-md5"}
 
@@ -109,18 +117,58 @@ def test_all_rules_enabled_overrides_the_allowlist(tmp_path, monkeypatch):
         tmp_path,
         monkeypatch,
         javascript_enabled_rules="js-code-injection-eval",
-        all_rules_enabled=True,
+        all_rules_enabled="true",
     )
     assert "js-debugger-statement" in reported
 
 
-def test_filtered_findings_keep_their_unfiltered_fingerprints(tmp_path, monkeypatch):
-    """Socket keys a SAST alert on its props, fingerprint included, and stores
-    triage against that key. A finding the allowlist keeps must report the same
-    fingerprint as an unfiltered scan, and on every run, or its triage is lost."""
+@pytest.mark.parametrize("read_only", [False, True])
+def test_filtered_findings_keep_their_unfiltered_fingerprints(tmp_path, monkeypatch, read_only):
+    options = {}
+    if read_only:
+        rules_dir = tmp_path / "installed rules"
+        rules_dir.mkdir()
+        bundled_file = Path(__file__).resolve().parents[1] / "socket_basics/rules/javascript_typescript.yml"
+        shutil.copyfile(bundled_file, rules_dir / bundled_file.name)
+        rules_dir.chmod(0o555)
+        options["opengrep_rules_dir"] = str(rules_dir)
+
     enabled = "js-code-injection-eval,js-weak-hash-md5"
-    unfiltered = _scan_findings(tmp_path, monkeypatch, javascript_enabled_rules="")
-    first = _scan_findings(tmp_path, monkeypatch, javascript_enabled_rules=enabled)
-    second = _scan_findings(tmp_path, monkeypatch, javascript_enabled_rules=enabled)
+    try:
+        unfiltered = _scan_findings(tmp_path, monkeypatch, javascript_enabled_rules="", **options)
+        first = _scan_findings(tmp_path, monkeypatch, javascript_enabled_rules=enabled, **options)
+        second = _scan_findings(tmp_path, monkeypatch, javascript_enabled_rules=enabled, **options)
+    finally:
+        if read_only:
+            rules_dir.chmod(0o755)
     kept = {(rule, fp) for rule, fp in unfiltered if rule in enabled.split(",")}
     assert kept and first == kept and second == kept
+
+
+def test_c_and_cpp_allowlists_apply_to_their_own_files(tmp_path, monkeypatch):
+    rules_dir = tmp_path / "rules"
+    rules_dir.mkdir()
+    rules = [
+        {"id": rule, "languages": ["c", "cpp"], "pattern": f"{rule}()", "message": rule, "severity": "INFO"}
+        for rule in ("first", "second")
+    ]
+    (rules_dir / "c_cpp.yml").write_text(json.dumps({"rules": rules}), encoding="utf-8")
+    files = {f"example.{ext}": "void main() { first(); second(); }" for ext in ("c", "cpp")}
+    options = {
+        "opengrep_rules_dir": str(rules_dir),
+        "javascript_sast_enabled": False,
+        "c_sast_enabled": True,
+        "cpp_sast_enabled": True,
+    }
+
+    unfiltered = _run_scan(tmp_path, monkeypatch, files, **options)
+    assert {(path, rule) for path, rule, _ in unfiltered} == {
+        (path, rule) for path in files for rule in ("first", "second")
+    }
+    c_only = _run_scan(tmp_path, monkeypatch, files, c_enabled_rules="first", **options)
+    assert c_only == {finding for finding in unfiltered if finding[:2] != ("example.c", "second")}
+    both = _run_scan(
+        tmp_path, monkeypatch, files, c_enabled_rules="first", cpp_enabled_rules="second", **options
+    )
+    expected = {("example.c", "first"), ("example.cpp", "second")}
+    assert both == {finding for finding in unfiltered if finding[:2] in expected}

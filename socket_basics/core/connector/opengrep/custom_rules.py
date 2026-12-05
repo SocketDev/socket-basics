@@ -29,6 +29,7 @@ class CustomRulesBuilder:
         'php': 'php.yml',
         'c': 'c_cpp.yml',
         'cpp': 'c_cpp.yml',
+        'c++': 'c_cpp.yml',
         'csharp': 'dotnet.yml',
         'c#': 'dotnet.yml',
         'kotlin': 'kotlin.yml',

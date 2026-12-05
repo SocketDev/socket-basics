@@ -921,14 +921,11 @@ jobs:
           use_custom_sast_rules: 'true'
           custom_sast_rule_path: '.socket/rules'
 
-          # Optional: to avoid allowlist exclusions, run all rules for enabled languages.
-          all_rules_enabled: 'true'
-
           # Optional: enable specific bundled or custom rule IDs.
           javascript_enabled_rules: 'js-code-injection-eval,js-prototype-pollution'
 
           # Ignore one or more SAST rules globally or for exact repo-relative files
-          sast_ignore_overrides: 'js-sql-injection:index.js'
+          sast_ignore_overrides: 'js-code-injection-eval:index.js'
 ```
 
 Important behavior:
@@ -938,9 +935,9 @@ Important behavior:
   `use_custom_sast_rules`, `custom_sast_rule_path` and `sast_ignore_overrides`
   have no dashboard field and come from the workflow. See
   [Dashboard Settings and Workflow Inputs](#dashboard-settings-and-workflow-inputs).
-- `<language>_enabled_rules` is an allowlist: only the listed rule IDs run, and it
-  can suppress custom rule IDs. When it is empty (the default), every rule runs.
-  IDs that match no rule are ignored with a warning in the step log.
+- `<language>_enabled_rules` limits the scan to the listed rule IDs, including
+  custom rule IDs. An empty list runs every rule. The step log warns about
+  unknown IDs. If every listed ID is unknown, every rule for the language runs.
 - `all_rules_enabled: 'true'` disables allowlist filtering for enabled languages.
 
 `sast_ignore_overrides` supports:

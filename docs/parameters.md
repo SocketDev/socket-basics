@@ -500,11 +500,12 @@ line carrying one does not pass it through.
 
 ### Language-Specific Rule Configuration
 
-For each language, you can enable or disable specific rules. By default every
-bundled rule for an enabled language runs. An enabled-rules list narrows the scan
-to exactly those rule IDs; IDs that match no bundled rule are ignored with a
-warning in the log. Rule IDs are the `id` values in
-[`socket_basics/rules/`](../socket_basics/rules/).
+By default every bundled rule for an enabled language runs. Use an enabled-rules
+list to run only the listed rules. The log warns about IDs that match no rule.
+If every ID is unknown, the scanner runs every rule for that language. Use the
+`id` values in [`socket_basics/rules/`](../socket_basics/rules/) or in your custom
+rule files. C and C++ have independent allowlists. C# and .NET use the same
+analyzer and combine the lists for enabled aliases.
 
 **Pattern:** `--<language>-enabled-rules` or `--<language>-disabled-rules`
 

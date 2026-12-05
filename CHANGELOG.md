@@ -9,12 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Upgrade notes
-- **`<language>_enabled_rules` now takes effect.** If you set it in a workflow,
-  on the command line or in the Socket Basics dashboard, scans for that language
-  now run only the listed rules, where they previously ran every bundled rule,
-  so expect fewer SAST findings. Clear the list or set
-  `all_rules_enabled: 'true'` to keep running every rule. The step log warns
-  about listed IDs that match no rule. See the Fixed entry below.
+- **`<language>_enabled_rules` now takes effect.** An explicit allowlist
+  narrows the scan for that language. Clear the list at its source or set
+  `all_rules_enabled: 'true'` to run every rule. If every listed ID is unknown,
+  the scanner logs a warning and runs every rule for the language.
 - **Socket Tier 1 rejects four options in `socket_additional_params` that it
   used to ignore.** Socket npm CLI 1.19.0 makes `socket scan reach` fail on
   `--ignore-unresolved`, `--exclude-configs`, `--include-configs` and
@@ -60,27 +58,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   now require `socketdev>=3.6.4`.
 
 ### Fixed
-- `<language>_enabled_rules` now narrows the SAST scan. OpenGrep prefixes the
-  ID of every rule it loads from a rules file with the file's directories, so
-  the `--exclude-rule` flags built from bare rule IDs never matched and every
-  bundled rule ran. The scanner now passes OpenGrep a copy of the rules file
-  that holds only the enabled rules, written next to the original so findings
-  keep the same fingerprint as an unfiltered scan. Enabled IDs that match no
-  rule are logged as a warning; if none match, every rule for that language
-  runs (#135). C and C++ share one rules file, as do C# and .NET; when both
-  languages in a pair are enabled and either has an empty list, every rule in
-  the shared file runs.
-- **Behavior change:** the `<language>_enabled_rules` defaults are now empty in
-  both `action.yml` and `connectors.yaml`, so every bundled rule for an enabled
-  language runs. That is what scans already did, because the filter above never
-  applied, so default scan results do not change. The previous Action defaults
-  had drifted from the CLI defaults and named seven rule IDs that no longer
-  exist; with the filter working, they would have cut JavaScript scans from 59
-  rules to 6. To narrow a scan, set `<language>_enabled_rules` explicitly.
-- An all-languages SAST scan no longer loads `erlang.yml` or
-  `objective-c.yml`. OpenGrep supports neither language and reported an
-  `UnknownLanguageError` for each file.
-- Temporary files written for custom SAST rules are removed after the scan.
+- SAST applies explicit rule allowlists and keeps finding fingerprints stable
+  when the installed rules directory is read-only. C and C++ have independent
+  allowlists. C# and .NET refer to the same analyzer and combine their lists.
+- The Action and CLI default to empty rule allowlists. An empty list runs every
+  bundled rule for the enabled language.
+- All-languages scans skip Erlang and Objective-C rule files because OpenGrep
+  cannot load them.
+- Temporary custom and filtered SAST rule files are removed after each scan.
 
 ## [3.5.0] - 2026-11-13
 

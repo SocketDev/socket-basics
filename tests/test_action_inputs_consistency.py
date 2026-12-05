@@ -95,3 +95,19 @@ def test_default_rule_lists_name_only_existing_rules() -> None:
         for where, value in defaults.items()
     }
     assert {k: v for k, v in unknown.items() if v} == {}
+
+
+def test_sast_allowlists_default_to_empty_in_action_and_cli() -> None:
+    inputs = _action()["inputs"]
+    cli_params = {
+        param["name"]: param
+        for param in yaml.safe_load((ROOT / "socket_basics" / "connectors.yaml").read_text())[
+            "connectors"
+        ]["opengrep"]["parameters"]
+        if param["name"].endswith("_enabled_rules")
+    }
+    assert cli_params
+    assert {name for name in inputs if name.endswith("_enabled_rules")} == set(cli_params)
+    for name, param in cli_params.items():
+        assert inputs[name]["default"] == "", name
+        assert param["default"] == "", name
