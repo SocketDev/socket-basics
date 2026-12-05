@@ -50,7 +50,7 @@ docker inspect ghcr.io/socketdev/socket-basics:3.5.0 \
   | jq '.[0].Config.Labels'
 # {
 #   "com.socket.trivy-version": "0.76.1",
-#   "com.socket.trufflehog-version": "3.99.9",
+#   "com.socket.trufflehog-version": "3.100.1",
 #   "com.socket.opengrep-version": "v1.33.1",
 #   "org.opencontainers.image.version": "3.5.0",
 #   ...
@@ -220,7 +220,7 @@ script or package manager are build args and can be overridden:
 ```bash
 docker build \
   --build-arg OPENGREP_VERSION=v1.33.1 \
-  --build-arg SOCKET_NPM_CLI_VERSION=1.16.0 \
+  --build-arg SOCKET_NPM_CLI_VERSION=1.19.0 \
   -t socket-basics:3.5.0 .
 ```
 

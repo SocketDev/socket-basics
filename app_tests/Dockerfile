@@ -9,8 +9,8 @@
 #   docker build --build-arg OPENGREP_VERSION=v1.33.1 -f app_tests/Dockerfile app_tests
 ARG GOSEC_VERSION=v2.30.0
 ARG OPENGREP_VERSION=v1.33.1
-ARG SOCKET_NPM_CLI_VERSION=1.16.0
-ARG SOCKET_PYTHON_CLI_VERSION=2.13.2
+ARG SOCKET_NPM_CLI_VERSION=1.19.0
+ARG SOCKET_PYTHON_CLI_VERSION=2.16.0
 #
 # Socket-built Trivy, pinned by digest and deliberately kept out of Dependabot's
 # reach; updated by Socket's trivy-dist release process. See the root
@@ -21,7 +21,7 @@ ARG TRIVY_IMAGE=ghcr.io/socketdev/trivy:0.76.1@sha256:883da3593a60e311b2ed87c3a5
 FROM ${TRIVY_IMAGE} AS trivy
 
 # ─── Stage: trufflehog ────────────────────────────────────────────────────────
-FROM trufflesecurity/trufflehog:3.99.9 AS trufflehog
+FROM trufflesecurity/trufflehog:3.100.1 AS trufflehog
 
 # ─── Stage: golang ────────────────────────────────────────────────────────────
 FROM golang:1.27.3 AS golang
