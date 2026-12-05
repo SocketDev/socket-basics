@@ -861,6 +861,12 @@ not fail the overall scan, so check the log rather than the exit code.
   (`~/.cache/socket/coana` by default). A fresh container downloads it on every
   run unless that directory is persisted. With a warm cache, Tier 1 does not
   contact `storage.googleapis.com` at all.
+- **If `storage.googleapis.com` is blocked**, set `SOCKET_COANA_MIRROR_URL` to
+  an https mirror of Socket's download bucket, such as an Artifactory remote
+  repository, and pass it to the container (`-e SOCKET_COANA_MIRROR_URL=...`).
+  Tier 1 then downloads the engine from the mirror. It needs Socket npm CLI
+  1.19.0 or later, and Socket Python CLI 2.15.10 or later for `socketcli` in
+  the heavy image.
 - `SOCKET_CLI_COANA_LAUNCHER` has no effect.
   `SOCKET_CLI_COANA_LOCAL_PATH` still runs a local copy of the engine instead.
 - `--reach-version` in `socket_additional_params` can only select engine
