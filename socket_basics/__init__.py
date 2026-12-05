@@ -12,7 +12,7 @@ The module includes bundled rules and can be used as a standalone tool or librar
 from .core.config import Config, load_config_from_env
 from .socket_basics import SecurityScanner, main
 
-__version__ = "3.4.1"
+__version__ = "3.5.0"
 __author__ = "Socket.dev"
 __email__ = "support@socket.dev"
 
