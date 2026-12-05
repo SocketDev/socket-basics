@@ -44,7 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The images ship Node.js 24 (LTS, supported until April 2028) instead of
   Node.js 22.
 - Bundled tools: Socket npm CLI 1.15.0 -> 1.19.0, Socket Python CLI 2.12.0 ->
-  2.16.0; TruffleHog 3.99.8 -> 3.99.9 in the socket-basics and heavy images
+  2.16.0; TruffleHog 3.99.8 -> 3.100.1 in the socket-basics and heavy images
   (#142).
 - Socket Tier 1 runs the Coana reachability engine 15.15.12 instead of 15.15.0.
   Socket npm CLI 1.19.0 and Socket Python CLI 2.16.0 both pin it.
