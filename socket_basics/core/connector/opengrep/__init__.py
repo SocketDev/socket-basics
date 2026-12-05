@@ -2,21 +2,25 @@
 """
 OpenGrep SAST Scanner Connector
 
-This connector composes a single OpenGrep command that includes full
-language rule files and appends --exclude-rule flags for any rules that
-should be skipped. It intentionally does not attempt per-rule fallbacks.
+Run the enabled language rules in one OpenGrep invocation. Filtered scans
+stage rule files with their original rule IDs to preserve finding fingerprints.
 """
 
 import json
 import logging
 import os
+import re
+import shutil
 import subprocess
 import tempfile
-import yaml
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Dict, Any, List
 
+import yaml
+
 from ..base import BaseConnector
+from ...config import UNSUPPORTED_OPENGREP_RULE_FILES, coerce_bool
 # Opengrep produces canonical components/notifications directly
 
 # Import individual notifier modules
@@ -41,6 +45,73 @@ class OpenGrepScanner(BaseConnector):
 		super().__init__(config)
 
 	def scan(self) -> Dict[str, Any]:
+		with ExitStack() as cleanup:
+			return self._scan(cleanup)
+
+	@staticmethod
+	def _matching_rule_ids(source: Path, enabled: set[str], available: set[str], language: str) -> set[str]:
+		if not enabled:
+			return available
+		unknown = enabled - available
+		if unknown:
+			logger.warning(
+				'Unknown enabled-rule IDs for %s in %s: %s%s',
+				language, source, ', '.join(sorted(unknown)),
+				'. Running every rule for this language.' if unknown == enabled else '',
+			)
+		return enabled & available or available
+
+	def _filter_c_family_rules(self, source: Path, rules: list[dict], allowlists: dict[str, set[str]]) -> list[dict]:
+		# Restrict each rule's analyzers independently. OpenGrep handles shared
+		# headers as targets for either analyzer.
+		aliases = {'c++': 'cpp'}
+		selected = {}
+		for language, enabled in allowlists.items():
+			available = {
+				rule['id'] for rule in rules
+				if isinstance(rule.get('id'), str)
+				and any(aliases.get(lang, lang) == language for lang in rule.get('languages', []))
+			}
+			selected[language] = self._matching_rule_ids(source, enabled, available, language)
+
+		kept = []
+		for rule in rules:
+			languages = [
+				language for language in rule.get('languages', [])
+				if rule.get('id') in selected.get(aliases.get(language, language), ())
+			]
+			if languages:
+				kept.append({**rule, 'languages': languages})
+		return kept
+
+	@staticmethod
+	def _stage_rule_configs(directory: Path, sources: dict[Path, dict | None]) -> list[Path]:
+		"""Stage configs with the IDs OpenGrep would assign at their source paths."""
+		configs = []
+		cwd = Path.cwd()
+		for source, data in sources.items():
+			if data is None:
+				data = yaml.safe_load(source.read_text(encoding='utf-8'))
+			# Match OpenGrep's local config namespace for --no-rewrite-rule-ids.
+			# Fingerprints include that namespace even when the config is staged elsewhere.
+			config_path = source.relative_to(cwd) if source.is_relative_to(cwd) else source
+			prefix = '.'.join(config_path.parts[:-1]).lstrip('./')
+			if prefix and isinstance(data, dict) and isinstance(data.get('rules'), list):
+				prefix = re.sub(r'[^a-zA-Z0-9._-]', '', prefix + '.')
+				rules = [
+					{**rule, 'id': prefix + rule['id']}
+					if isinstance(rule, dict) and isinstance(rule.get('id'), str) else rule
+					for rule in data['rules']
+				]
+				data = {**data, 'rules': rules}
+			path = directory / f'{len(configs)}-{source.name}'
+			path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding='utf-8')
+			configs.append(path)
+		return configs
+
+	def _scan(self, cleanup: ExitStack) -> Dict[str, Any]:
+		all_languages = coerce_bool(self.config.get('all_languages_enabled'), False)
+		all_rules = coerce_bool(self.config.get('all_rules_enabled'), False)
 		# Determine enabled rule files
 		try:
 			rule_files = self.config.build_opengrep_rules() or []
@@ -48,13 +119,13 @@ class OpenGrepScanner(BaseConnector):
 			rule_files = []
 		logger.info(
 			"OpenGrep config summary: all_languages_enabled=%s all_rules_enabled=%s requested_rule_files=%s",
-			bool(self.config.get('all_languages_enabled', False)),
-			bool(self.config.get('all_rules_enabled', False)),
+			all_languages,
+			all_rules,
 			rule_files,
 		)
 
 		# If no languages selected and not explicitly allowing all, skip
-		if not rule_files and not self.config.get('all_languages_enabled', False):
+		if not rule_files and not all_languages:
 			logger.debug('No SAST languages enabled; skipping OpenGrep')
 			return {}
 
@@ -75,12 +146,12 @@ class OpenGrepScanner(BaseConnector):
 			logger.error('No rules directory found')
 			return {}
 
-		if not rule_files and self.config.get('all_languages_enabled', False):
+		if not rule_files and all_languages:
 			try:
 				rule_files = [
 					p.name
 					for p in Path(rules_dir).glob('*.yml')
-					if p.name != 'tests.yml'
+					if p.name != 'tests.yml' and p.name not in UNSUPPORTED_OPENGREP_RULE_FILES
 				]
 				logger.info("Expanded all-languages scan to rule files: %s", rule_files)
 			except Exception:
@@ -101,119 +172,68 @@ class OpenGrepScanner(BaseConnector):
 			logger.info(f"Custom SAST rules enabled, loading from: {custom_rules_path}")
 			try:
 				builder = CustomRulesBuilder(custom_rules_path)
-				custom_rule_files = builder.build_rule_files(rule_files)
+				try:
+					custom_rule_files = builder.build_rule_files(rule_files)
+				finally:
+					if builder.temp_dir is not None:
+						cleanup.callback(shutil.rmtree, builder.temp_dir, ignore_errors=True)
 			except Exception as e:
 				logger.error(f"Failed to build custom rule files: {e}", exc_info=True)
 				custom_rule_files = {}
 
-		# Read filtered rule definitions if available
-		try:
-			filtered = self.config.build_filtered_opengrep_rules() or {}
-		except Exception:
-			filtered = {}
-		if filtered:
-			filtered_counts = {k: len(v or []) for k, v in filtered.items()}
-			logger.info("Per-language enabled-rule filters detected: %s", filtered_counts)
-		else:
-			logger.info("Per-language enabled-rule filters disabled for this run")
+		filters = {}
+		c_allowlists = {}
+		if not all_rules:
+			filters = self.config.build_filtered_opengrep_rules()
+			c_allowlists = {
+				language: set(self.config.get_enabled_rules_for_language(language))
+				for language in ('c', 'cpp')
+				if coerce_bool(self.config.get(f'{language}_sast_enabled'), False)
+			}
 
-		# Debugging: log computed rule files and filtered rules for diagnosis
-		try:
-			logger.debug('Computed rule_files for OpenGrep: %s', rule_files)
-			logger.debug('Computed filtered rule mapping: %s', filtered)
-		except Exception:
-			pass
-
-		if self.config.get('all_rules_enabled', False):
-			filtered = {}
-
-		config_args: List[str] = []
-		
-		# Build config_args using custom rules where available, falling back to bundled rules
-		# Process all enabled languages - use filtered rules if specified, otherwise use all rules
+		sources: dict[Path, dict | None] = {}
 		for rf in rule_files:
-			# Check if we have a custom rule file for this language
-			using_custom_rules = bool(custom_rule_files and rf in custom_rule_files)
-			if custom_rule_files and rf in custom_rule_files:
-				p = custom_rule_files[rf]
-				logger.info("Using custom rules for %s from %s", rf, p)
-			else:
-				# Fall back to bundled rules
-				p = Path(rules_dir) / rf
-				if not p.exists():
-					logger.debug('Rule file missing: %s', p)
-					continue
-				logger.info("Using bundled rules for %s from %s", rf, p)
-			
-			# Check if this language has specific rules enabled (filtered mode)
-			if filtered and rf in filtered:
-				enabled_ids = filtered[rf]
-				logger.info("Filtering rules for %s: %d enabled IDs configured", rf, len(enabled_ids))
-				try:
-					with open(p, 'r') as fh:
-						data = yaml.safe_load(fh) or {}
-					all_ids = [r.get('id') for r in (data.get('rules') or []) if r.get('id')]
-					# Custom-rule mode can coexist with legacy bundled allowlists.
-					# If none of the configured enabled IDs match custom IDs, keep all
-					# custom IDs active to avoid silently disabling user-authored rules.
-					if using_custom_rules:
-						matched_enabled_ids = [rid for rid in all_ids if rid in (enabled_ids or [])]
-						if enabled_ids and not matched_enabled_ids:
-							logger.warning(
-								"No configured enabled-rule IDs matched custom rules for %s; using all custom rules from %s",
-								rf,
-								p,
-							)
-							config_args.extend(['--config', str(p)])
-							continue
-						to_exclude = [rid for rid in all_ids if rid not in matched_enabled_ids]
-					else:
-						to_exclude = [rid for rid in all_ids if rid not in (enabled_ids or [])]
-					config_args.extend(['--config', str(p)])
-					for ex in to_exclude:
-						config_args.extend(['--exclude-rule', ex])
-				except Exception:
-					logger.debug('Failed reading/parsing rule file %s', p, exc_info=True)
-			else:
-				# No specific rules configured - use all rules from this file
-				logger.debug(f"Using all rules for {rf}")
-				config_args.extend(['--config', str(p)])
+			source = custom_rule_files.get(rf, Path(rules_dir) / rf)
+			if not source.exists():
+				logger.debug('Rule file missing: %s', source)
+				continue
+			sources[source] = None
+			filter_c_family = rf == 'c_cpp.yml' and any(c_allowlists.values())
+			if rf not in filters and not filter_c_family:
+				continue
+			try:
+				data = yaml.safe_load(source.read_text(encoding='utf-8'))
+				rules = [rule for rule in data['rules'] if isinstance(rule, dict)]
+				if filter_c_family:
+					kept = self._filter_c_family_rules(source, rules, c_allowlists)
+				else:
+					available = {rule['id'] for rule in rules if isinstance(rule.get('id'), str)}
+					selected = self._matching_rule_ids(source, set(filters[rf]), available, rf)
+					kept = [rule for rule in rules if rule.get('id') in selected]
+				if kept != rules:
+					sources[source] = {**data, 'rules': kept}
+			except (OSError, TypeError, ValueError, KeyError, yaml.YAMLError):
+				logger.warning('Failed to filter %s. Running all rules from it.', source, exc_info=True)
 
-		# If nothing selected, only include all bundled rule files when the
-		# caller explicitly requested all languages or all rules. Otherwise
-		# skip scanning to avoid running unrelated language rules.
-		if not config_args:
-			# If all_rules_enabled is set, include all rule files for the
-			# languages that the config reports as enabled (build_opengrep_rules).
-			# Only when all_languages_enabled is True should we include every
-			# bundled rule file regardless of language flags.
-			if self.config.get('all_rules_enabled', False):
-				try:
-					rule_files = self.config.build_opengrep_rules() or []
-					for rf in rule_files:
-						p = Path(rules_dir) / rf
-						if p.exists():
-							config_args.extend(['--config', str(p)])
-				except Exception:
-					logger.debug('Failed expanding all_rules into specific rule files', exc_info=True)
+		if not sources and all_languages:
+			sources = {
+				path: None for path in Path(rules_dir).glob('*.yml')
+				if path.name != 'tests.yml' and path.name not in UNSUPPORTED_OPENGREP_RULE_FILES
+			}
 
-			if not config_args and self.config.get('all_languages_enabled', False):
-				try:
-					for p in Path(rules_dir).glob('*.yml'):
-						# Skip tests.yml from community rules
-						if p.name == 'tests.yml':
-							continue
-						config_args.extend(['--config', str(p)])
-				except Exception:
-					pass
-
-			if not config_args:
-				logger.debug('No rule files selected and not configured to include all; skipping OpenGrep')
-				return {}
-
-		if not config_args:
-			logger.error('No valid rule files found')
+		if not sources:
+			logger.debug('No valid rule files selected. Skipping OpenGrep.')
 			return {}
+
+		configs = list(sources)
+		preserve_rule_ids = False
+		if any(data is not None for data in sources.values()):
+			try:
+				directory = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix='socket_filtered_rules_')))
+				configs = self._stage_rule_configs(directory, sources)
+				preserve_rule_ids = True
+			except (OSError, ValueError, yaml.YAMLError):
+				logger.warning('Could not stage filtered rule configs. Running all selected rules.', exc_info=True)
 
 		# Run combined OpenGrep once
 		with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as tf:
@@ -231,7 +251,11 @@ class OpenGrepScanner(BaseConnector):
 		except Exception:
 			pass
 
-		cmd.extend(config_args + targets)
+		if preserve_rule_ids:
+			cmd.append('--no-rewrite-rule-ids')
+		for path in configs:
+			cmd.extend(['--config', str(path)])
+		cmd.extend(targets)
 		logger.info('Running OpenGrep: %s', ' '.join(cmd))
 
 		try:
