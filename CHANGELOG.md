@@ -9,27 +9,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Upgrade notes
-- **The heavy image's Socket Python CLI changes its exit codes.** It moves from
-  2.12.0 to 2.13.2, and 2.13.0 exits `2` for invalid flags (was `1`), `130` for
-  Ctrl+C (was `2`), and applies `--disable-blocking` and
-  `--exit-code-on-api-error` to missing tokens and other setup failures.
-  `--strict-blocking` now also fails on existing blocking alerts. Check any
-  pipeline step that runs `socketcli` from the heavy image and matches on an
-  exit code; see the CLI's
-  [upgrade guidance](https://github.com/SocketDev/socket-python-cli#upgrading-to-2130).
+- **Socket Tier 1 rejects four options in `socket_additional_params` that it
+  used to ignore.** Socket npm CLI 1.19.0 makes `socket scan reach` fail on
+  `--ignore-unresolved`, `--exclude-configs`, `--include-configs` and
+  `--verbose`, because each could swallow the scan target. Remove them from
+  `socket_additional_params`, or Tier 1 fails.
+- **The heavy image's Socket Python CLI changes its exit codes and blocks on
+  more findings.** It moves from 2.12.0 to 2.16.0. Check any pipeline step that
+  runs `socketcli` from the heavy image and matches on an exit code or uses
+  `--strict-blocking`; see the CLI's
+  [upgrade guidance](https://github.com/SocketDev/socket-python-cli#upgrading-from-212-or-earlier).
   Socket Basics does not run `socketcli` itself, so its own exit codes are
   unchanged.
+  - 2.13.0 exits `2` for invalid flags (was `1`), `130` for Ctrl+C (was `2`),
+    and applies `--disable-blocking` and `--exit-code-on-api-error` to missing
+    tokens and other setup failures.
+  - 2.14.0 makes `--strict-blocking` fail on every blocking finding on the
+    branch, including existing ones, each advisory on a package, and code-only
+    or reopened pull requests, so a pipeline that passed on 2.13 can start to
+    fail. To preview, run once with `--strict-blocking --disable-blocking`.
+    Without `--scm`, `--strict-blocking` also needs the `full-scans:list` and
+    `repo:list` token scopes.
+  - 2.14.0 exits `3` when a scan comparison has missing or invalid package
+    lists.
+
+### Added
+- Socket Tier 1, and `socketcli` in the heavy image, can download the Coana
+  reachability engine on networks that cannot reach `storage.googleapis.com`:
+  set `SOCKET_COANA_MIRROR_URL` to an https mirror of Socket's download bucket,
+  such as an Artifactory remote repository. See
+  [Network access for Tier 1](docs/parameters.md#network-access-for-tier-1).
 
 ### Changed
 - The images ship Node.js 24 (LTS, supported until April 2028) instead of
   Node.js 22.
-- Bundled tools: Socket npm CLI 1.15.0 -> 1.16.0, Socket Python CLI 2.12.0 ->
-  2.13.2; TruffleHog 3.99.8 -> 3.99.9 in the socket-basics and heavy images
+- Bundled tools: Socket npm CLI 1.15.0 -> 1.19.0, Socket Python CLI 2.12.0 ->
+  2.16.0; TruffleHog 3.99.8 -> 3.99.9 in the socket-basics and heavy images
   (#142).
-- Socket Tier 1 runs the Coana reachability engine 15.15.2 instead of 15.15.0.
-  Socket npm CLI 1.16.0 and Socket Python CLI 2.13.2 both pin it.
-- Socket Python SDK (`socketdev`) 3.6.2 -> 3.6.3, which Socket Python CLI
-  2.13.2 pins exactly. Source installs now require `socketdev>=3.6.3`.
+- Socket Tier 1 runs the Coana reachability engine 15.15.12 instead of 15.15.0.
+  Socket npm CLI 1.19.0 and Socket Python CLI 2.16.0 both pin it.
+- Socket Python SDK (`socketdev`) 3.6.2 -> 3.6.4, which Socket Python CLI
+  2.16.0 pins exactly. 3.6.4 keeps each advisory on a package as its own alert
+  instead of merging advisories of the same severity into one. Source installs
+  now require `socketdev>=3.6.4`.
 
 ## [3.5.0] - 2026-11-13
 
