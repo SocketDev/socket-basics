@@ -24,7 +24,7 @@ FROM ${TRIVY_IMAGE} AS trivy
 FROM trufflesecurity/trufflehog:3.100.1 AS trufflehog
 
 # ─── Stage: golang ────────────────────────────────────────────────────────────
-FROM golang:1.27.3 AS golang
+FROM golang:1.27.4 AS golang
 
 # ─── Stage: node ──────────────────────────────────────────────────────────────
 # Node comes from a named stage, not the nodesource install script, so its
