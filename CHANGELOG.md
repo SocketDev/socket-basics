@@ -15,9 +15,8 @@ SBOM defaults, and blocking behavior. Review the upgrade notes before updating.
 
 ### Upgrade notes
 - **Socket Tier 1 rejects four options in `socket_additional_params` that it
-  used to ignore.** Socket npm CLI 1.19.0 and later make
-  `socket scan reach` fail on
-  `--ignore-unresolved`, `--exclude-configs`, `--include-configs` and
+  used to ignore.** Socket npm CLI 1.19.0 and later make `socket scan reach`
+  fail on `--ignore-unresolved`, `--exclude-configs`, `--include-configs` and
   `--verbose`, because each could swallow the scan target. Remove them from
   `socket_additional_params`, or Tier 1 fails.
 - **The heavy image's Socket Python CLI changes its exit codes and blocks on
@@ -50,8 +49,8 @@ SBOM defaults, and blocking behavior. Review the upgrade notes before updating.
   `--dynamic-sbom-inference-build-timeout`, or use `0` to disable the timeout.
 - **The heavy image's `socketcli` honors the organization's ignore policy.**
   On organizations using Socket Policies, `@SocketSecurity ignore` and
-  `@SocketSecurity ignore-all` comments only suppress alerts the policy allows. An alert kept
-  at Block still fails the CLI run; rerun GitLab merge request pipelines to
+  `@SocketSecurity ignore-all` comments only suppress alerts the policy allows.
+  An alert kept at Block still fails the CLI run; rerun GitLab merge request pipelines to
   refresh commit statuses after an ignore.
 
 ### Added
@@ -77,9 +76,6 @@ SBOM defaults, and blocking behavior. Review the upgrade notes before updating.
   ignore. Source installs now require `socketdev>=3.7.0`.
 
 ### Security
-- Pin the existing 3.5.0 GitHub Action image by digest. Release preparation
-  clears that digest when the version changes; publication does not repin the
-  Action. (#149)
 - CI verifies the downloaded OpenGrep binary's SHA-256 checksum, passes only
   the required Docker Hub secrets to the publish workflow, and reuses Docker
   layers only within the same job. (#149)

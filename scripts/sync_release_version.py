@@ -3,6 +3,9 @@
 
 This script treats pyproject.toml as the canonical source of truth and keeps
 the duplicated version fields in sync.
+
+The Git release tag starts image publication, so action.yml references the
+matching image version tag before the image is available.
 """
 
 from __future__ import annotations
@@ -53,17 +56,9 @@ def build_expected_files(version: str) -> dict[Path, str]:
     )
 
     action_yml = ACTION_YML_PATH.read_text()
-    # A release tag triggers the image build. Keep a published digest only
-    # while its version matches the one we are preparing.
-    pin = re.search(
-        rf'^  image: "docker://ghcr\.io/socketdev/socket-basics:{re.escape(version)}(@sha256:[0-9a-f]{{64}})"$',
-        action_yml,
-        re.MULTILINE,
-    )
-    image_version = version + (pin[1] if pin else "")
     expected[ACTION_YML_PATH] = replace_first(
         r'^(  image: "docker://ghcr\.io/socketdev/socket-basics:)[^"]+(")$',
-        rf'\g<1>{image_version}\2',
+        rf'\g<1>{version}\2',
         action_yml,
         ACTION_YML_PATH,
     )
