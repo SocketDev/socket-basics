@@ -23,6 +23,7 @@ jobs:
 
   resolve-version:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.clean }}
       ref: ${{ steps.version.outputs.ref }}
@@ -84,7 +85,7 @@ jobs:
           check "socket_basics/version.py" "$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' socket_basics/version.py | head -1)"
           check "socket_basics/__init__.py" "$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' socket_basics/__init__.py | head -1)"
           check "pyproject.toml" "$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -1)"
-          check "action.yml image tag" "$(sed -n 's#.*docker://ghcr.io/socketdev/socket-basics:\([^"]*\)".*#\1#p' action.yml | head -1)"
+          check "action.yml image tag" "$(sed -n 's#.*docker://ghcr.io/socketdev/socket-basics:\([^"@]*\).*#\1#p' action.yml | head -1)"
           if [ "$fail" -ne 0 ]; then
             echo "::error::Bump the version files in the release PR, merge, then re-tag."
             exit 1
@@ -121,7 +122,7 @@ jobs:
             check_set: heavy
             arch: arm64
             runs_on: ubuntu-24.04-arm
-    uses: ./.github/workflows/_docker-pipeline.yml # zizmor: ignore[secrets-inherit]
+    uses: ./.github/workflows/_docker-pipeline.yml
     with:
       name: ${{ matrix.image }}
       dockerfile: ${{ matrix.dockerfile }}
@@ -133,7 +134,9 @@ jobs:
       push: true
       version: ${{ needs.resolve-version.outputs.version }}
       ref: ${{ needs.resolve-version.outputs.ref }}
-    secrets: inherit
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
 
   merge-manifests:
     name: merge-manifests (${{ matrix.variant }})
@@ -143,6 +146,7 @@ jobs:
       packages: write
     environment: publish
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
