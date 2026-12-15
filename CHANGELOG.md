@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-15
+
+Minor rather than patch: the bundled CLIs change accepted options, dynamic
+SBOM defaults, and blocking behavior. Review the upgrade notes before updating.
+
 ### Upgrade notes
 - **Socket Tier 1 rejects four options in `socket_additional_params` that it
   used to ignore.** Socket npm CLI 1.19.0 makes `socket scan reach` fail on
@@ -41,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   [Network access for Tier 1](docs/parameters.md#network-access-for-tier-1).
 
 ### Changed
+- The app-tests image updates Go from 1.27.3 to 1.27.4. (#148)
 - The images ship Node.js 24 (LTS, supported until April 2028) instead of
   Node.js 22.
 - Bundled tools: Socket npm CLI 1.15.0 -> 1.19.0, Socket Python CLI 2.12.0 ->
