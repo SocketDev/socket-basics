@@ -3,6 +3,9 @@
 
 This script treats pyproject.toml as the canonical source of truth and keeps
 the duplicated version fields in sync.
+
+The Git release tag starts image publication, so action.yml references the
+matching image version tag before the image is available.
 """
 
 from __future__ import annotations

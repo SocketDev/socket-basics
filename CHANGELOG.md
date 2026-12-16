@@ -8,14 +8,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-15
+
+Minor rather than patch: the bundled CLIs change accepted options, dynamic
+SBOM defaults, and blocking behavior. Review the upgrade notes before updating.
+
 ### Upgrade notes
 - **Socket Tier 1 rejects four options in `socket_additional_params` that it
-  used to ignore.** Socket npm CLI 1.19.0 makes `socket scan reach` fail on
-  `--ignore-unresolved`, `--exclude-configs`, `--include-configs` and
+  used to ignore.** Socket npm CLI 1.19.0 and later make `socket scan reach`
+  fail on `--ignore-unresolved`, `--exclude-configs`, `--include-configs` and
   `--verbose`, because each could swallow the scan target. Remove them from
   `socket_additional_params`, or Tier 1 fails.
 - **The heavy image's Socket Python CLI changes its exit codes and blocks on
-  more findings.** It moves from 2.12.0 to 2.16.0. Check any pipeline step that
+  more findings.** It moves from 2.12.0 to 2.16.8. Check any pipeline step that
   runs `socketcli` from the heavy image and matches on an exit code or uses
   `--strict-blocking`; see the CLI's
   [upgrade guidance](https://github.com/SocketDev/socket-python-cli#upgrading-from-212-or-earlier).
@@ -32,6 +37,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     `repo:list` token scopes.
   - 2.14.0 exits `3` when a scan comparison has missing or invalid package
     lists.
+- **Dynamic SBOM scans include build tooling by default.** Socket npm CLI
+  1.22.0 and later include build plugins, sbt meta-builds, MSBuild SDKs and .NET
+  local tools as development dependencies. Use
+  `--dynamic-sbom-inference-skip-tooling` in `socket_additional_params` or
+  `skipTooling` in `socket.json` to leave them out. The removed
+  `--dynamic-sbom-inference-include-tooling` flag fails; migrate stored
+  `includeTooling: false` settings with `socket manifest setup`.
+  Build-tool runs also have a timeout of 10 minutes per build root, or 20
+  minutes when reachability compiles it. Adjust it with
+  `--dynamic-sbom-inference-build-timeout`, or use `0` to disable the timeout.
+- **The heavy image's `socketcli` honors the organization's ignore policy.**
+  On organizations using Socket Policies, `@SocketSecurity ignore` and
+  `@SocketSecurity ignore-all` comments only suppress alerts the policy allows.
+  An alert kept at Block still fails the CLI run; rerun GitLab merge request pipelines to
+  refresh commit statuses after an ignore.
 
 ### Added
 - Socket Tier 1, and `socketcli` in the heavy image, can download the Coana
@@ -41,17 +61,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   [Network access for Tier 1](docs/parameters.md#network-access-for-tier-1).
 
 ### Changed
+- The app-tests image updates Go from 1.27.3 to 1.27.4. (#148)
 - The images ship Node.js 24 (LTS, supported until April 2028) instead of
   Node.js 22.
-- Bundled tools: Socket npm CLI 1.15.0 -> 1.19.0, Socket Python CLI 2.12.0 ->
-  2.16.0; TruffleHog 3.99.8 -> 3.100.1 in the socket-basics and heavy images
+- Bundled tools: Socket npm CLI 1.15.0 -> 1.23.0, Socket Python CLI 2.12.0 ->
+  2.16.8; TruffleHog 3.99.8 -> 3.100.1 in the socket-basics and heavy images
   (#142).
-- Socket Tier 1 runs the Coana reachability engine 15.15.12 instead of 15.15.0.
-  Socket npm CLI 1.19.0 and Socket Python CLI 2.16.0 both pin it.
-- Socket Python SDK (`socketdev`) 3.6.2 -> 3.6.4, which Socket Python CLI
-  2.16.0 pins exactly. 3.6.4 keeps each advisory on a package as its own alert
-  instead of merging advisories of the same severity into one. Source installs
-  now require `socketdev>=3.6.4`.
+- Socket Tier 1 runs Coana 15.16.0 instead of 15.15.0, pinned by Socket npm
+  CLI 1.23.0. The heavy image's Python CLI 2.16.8 pins Coana 15.16.2.
+- Socket Python SDK (`socketdev`) 3.6.2 -> 3.7.0, which Socket Python CLI
+  2.16.8 pins exactly. It keeps each advisory on a package as its own alert
+  instead of merging advisories of the same severity into one, and exposes
+  `SocketAlert.actionAfterPullRequestIgnore` for the policy outcome after a PR
+  ignore. Source installs now require `socketdev>=3.7.0`.
+
+### Security
+- CI verifies the downloaded OpenGrep binary's SHA-256 checksum, passes only
+  the required Docker Hub secrets to the publish workflow, and reuses Docker
+  layers only within the same job. (#149)
 
 ## [3.5.0] - 2026-11-13
 
