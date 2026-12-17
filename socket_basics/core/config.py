@@ -18,6 +18,10 @@ logger = logging.getLogger(__name__)
 TRUE_STRINGS = ('true', '1', 'yes', 'on')
 FALSE_STRINGS = ('false', '0', 'no', 'off')
 
+# Bundled rule files for languages OpenGrep cannot parse. Loading one makes
+# OpenGrep report an UnknownLanguageError, so an all-languages scan skips them.
+UNSUPPORTED_OPENGREP_RULE_FILES = frozenset({'erlang.yml', 'objective-c.yml'})
+
 
 def coerce_bool(value: Any, default: bool) -> bool:
     """Coerce a config value to a bool, tolerating the string forms.
@@ -506,7 +510,7 @@ class Config:
             
             for param in opengrep_config.get('parameters', []):
                 param_name = param.get('name', '')
-                if 'sast_enabled' in param_name and self.get(param_name, False):
+                if 'sast_enabled' in param_name and coerce_bool(self.get(param_name), False):
                     return True
                     
             return False
@@ -520,12 +524,12 @@ class Config:
                 'php_sast_enabled', 'swift_sast_enabled', 'elixir_sast_enabled', 
                 'erlang_sast_enabled', 'csharp_sast_enabled'
             ]
-            return any(self.get(lang, False) for lang in sast_langs)
+            return any(coerce_bool(self.get(lang), False) for lang in sast_langs)
     
     def build_opengrep_rules(self) -> List[str]:
         """Build list of rule files based on enabled languages"""
         # Explicit mapping from connector boolean flags to bundled rule filenames.
-        # Exclude languages for which we don't ship rule files (objective-c, erlang).
+        # Erlang and Objective-C are left out: see UNSUPPORTED_OPENGREP_RULE_FILES.
         language_rules = {
             'python_sast_enabled': 'python.yml',
             'go_sast_enabled': 'go.yml',
@@ -550,23 +554,22 @@ class Config:
         # that are enabled. If no specific languages are enabled but --all-languages is
         # set, fall back to all bundled rule files. If neither is set, return empty
         # to allow upstream logic to skip scanning.
-        if self.get('all_rules_enabled', False):
+        if coerce_bool(self.get('all_rules_enabled'), False):
             rule_files = []
             for flag, filename in language_rules.items():
-                if self.get(flag, False):
+                if coerce_bool(self.get(flag), False):
                     if filename not in rule_files:
                         rule_files.append(filename)
 
             # If no specific language flags were enabled, but user set --all-languages,
             # return all bundled rules.
             if not rule_files:
-                if self.get('all_languages_enabled', False):
+                if coerce_bool(self.get('all_languages_enabled'), False):
                     try:
                         base_dir = Path(__file__).parent.parent
                         rules_dir = base_dir / 'rules'
                         found = [p.name for p in rules_dir.glob('*.yml') if p.is_file()]
-                        excluded = {'objective-c.yml', 'erlang.yml'}
-                        return [f for f in found if f not in excluded]
+                        return [f for f in found if f not in UNSUPPORTED_OPENGREP_RULE_FILES]
                     except Exception:
                         return list({v for v in language_rules.values()})
                 # No languages enabled -> nothing to run
@@ -576,7 +579,7 @@ class Config:
 
         rule_files = []
         for flag, filename in language_rules.items():
-            if self.get(flag, False):
+            if coerce_bool(self.get(flag), False):
                 if filename not in rule_files:
                     rule_files.append(filename)
 
@@ -585,55 +588,42 @@ class Config:
     def get_enabled_rules_for_language(self, language: str) -> List[str]:
         """Get list of enabled rules for a specific language"""
         rules_param = f"{language}_enabled_rules"
-        rules_str = self.get(rules_param, "")
-        
-        if not rules_str or not rules_str.strip():
+        rules_str = self.get(rules_param, "") or ""
+        if not isinstance(rules_str, str):
+            logger.warning("Expected a comma-separated string for %s. Running all rules for this language.", rules_param)
             return []
-        
         return [rule.strip() for rule in rules_str.split(',') if rule.strip()]
 
     def build_filtered_opengrep_rules(self) -> Dict[str, List[str]]:
-        """Build mapping of rule files to specific rules that should be enabled"""
-        # Map connector flags to (rule filename, parameter name) so we can
-        # look up the user-specified enabled rules for that language.
+        """Build file-wide allowlists. C and C++ are filtered by analyzer."""
         language_rule_mapping = {
-            'python_sast_enabled': ('python.yml', 'python_enabled_rules'),
-            'go_sast_enabled': ('go.yml', 'go_enabled_rules'),
-            'golang_sast_enabled': ('go.yml', 'go_enabled_rules'),
-            'javascript_sast_enabled': ('javascript_typescript.yml', 'javascript_enabled_rules'),
-            'typescript_sast_enabled': ('javascript_typescript.yml', 'javascript_enabled_rules'),
-            'java_sast_enabled': ('java.yml', 'java_enabled_rules'),
-            'ruby_sast_enabled': ('ruby.yml', 'ruby_enabled_rules'),
-            'csharp_sast_enabled': ('dotnet.yml', 'csharp_enabled_rules'),
-            'dotnet_sast_enabled': ('dotnet.yml', 'dotnet_enabled_rules'),
-            'scala_sast_enabled': ('scala.yml', 'scala_enabled_rules'),
-            'kotlin_sast_enabled': ('kotlin.yml', 'kotlin_enabled_rules'),
-            'rust_sast_enabled': ('rust.yml', 'rust_enabled_rules'),
-            'c_sast_enabled': ('c_cpp.yml', 'c_enabled_rules'),
-            'cpp_sast_enabled': ('c_cpp.yml', 'cpp_enabled_rules'),
-            'php_sast_enabled': ('php.yml', 'php_enabled_rules'),
-            'swift_sast_enabled': ('swift.yml', 'swift_enabled_rules'),
-            'elixir_sast_enabled': ('elixir.yml', 'elixir_enabled_rules')
+            'python_sast_enabled': ('python.yml', 'python'),
+            'go_sast_enabled': ('go.yml', 'go'),
+            'golang_sast_enabled': ('go.yml', 'go'),
+            'javascript_sast_enabled': ('javascript_typescript.yml', 'javascript'),
+            'typescript_sast_enabled': ('javascript_typescript.yml', 'javascript'),
+            'java_sast_enabled': ('java.yml', 'java'),
+            'ruby_sast_enabled': ('ruby.yml', 'ruby'),
+            'csharp_sast_enabled': ('dotnet.yml', 'csharp'),
+            'dotnet_sast_enabled': ('dotnet.yml', 'dotnet'),
+            'scala_sast_enabled': ('scala.yml', 'scala'),
+            'kotlin_sast_enabled': ('kotlin.yml', 'kotlin'),
+            'rust_sast_enabled': ('rust.yml', 'rust'),
+            'php_sast_enabled': ('php.yml', 'php'),
+            'swift_sast_enabled': ('swift.yml', 'swift'),
+            'elixir_sast_enabled': ('elixir.yml', 'elixir')
         }
 
-        rule_file_filters: Dict[str, set] = {}
-
-        for flag, (rule_file, rules_param) in language_rule_mapping.items():
-            if not self.get(flag, False):
+        rule_file_filters: Dict[str, set[str]] = {}
+        for flag, (rule_file, language) in language_rule_mapping.items():
+            if not coerce_bool(self.get(flag), False):
                 continue
 
-            # rules_param is the exact parameter name defined in connectors.yaml
-            enabled_rules = self.get(rules_param, "")
-            if not enabled_rules:
-                continue
+            enabled_rules = self.get_enabled_rules_for_language(language)
+            if enabled_rules:
+                rule_file_filters.setdefault(rule_file, set()).update(enabled_rules)
 
-            for r in [s.strip() for s in enabled_rules.split(',') if s.strip()]:
-                if rule_file not in rule_file_filters:
-                    rule_file_filters[rule_file] = set()
-                rule_file_filters[rule_file].add(r)
-
-        # Convert sets to lists for output
-        return {k: list(v) for k, v in rule_file_filters.items()}
+        return {k: sorted(v) for k, v in rule_file_filters.items()}
 
     def get_custom_rules_path(self) -> Optional[Path]:
         """Get the absolute path to custom SAST rules directory.
