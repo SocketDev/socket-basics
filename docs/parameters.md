@@ -82,7 +82,7 @@ GitHub Action input is delivered to the container as the environment variable
 | `--use-custom-sast-rules` | `use_custom_sast_rules` | `INPUT_USE_CUSTOM_SAST_RULES` | `use_custom_sast_rules` | Use custom SAST rules instead of bundled rules (falls back to bundled rules for languages without custom rules) |
 | `--custom-sast-rule-path` | `custom_sast_rule_path` | `INPUT_CUSTOM_SAST_RULE_PATH` | `custom_sast_rule_path` | Relative path to custom SAST rules directory (relative to workspace if set, otherwise cwd) |
 | `--sast-ignore-overrides` | `sast_ignore_overrides` | `INPUT_SAST_IGNORE_OVERRIDES` | `sast_ignore_overrides` | Comma-separated list of SAST ignore overrides in rule_id or rule_id:path format |
-| `--<lang>-enabled-rules` | `<lang>_enabled_rules` | `INPUT_<LANG>_ENABLED_RULES` | `<lang>_enabled_rules` | Comma-separated allowlist of rules for one language (defaults to the high-confidence set). |
+| `--<lang>-enabled-rules` | `<lang>_enabled_rules` | `INPUT_<LANG>_ENABLED_RULES` | `<lang>_enabled_rules` | Comma-separated allowlist of rule IDs for one language. Empty (the default) runs every bundled rule for the language. |
 | `--<lang>-disabled-rules` | `<lang>_disabled_rules` | `INPUT_<LANG>_DISABLED_RULES` | `<lang>_disabled_rules` | Comma-separated rules to disable for one language. |
 
 `<lang>` is one of: `c`, `cpp`, `csharp`, `dotnet`, `elixir`, `go`, `java`, `javascript`, `kotlin`, `php`, `python`, `ruby`, `rust`, `scala`, `swift`.
@@ -500,20 +500,25 @@ line carrying one does not pass it through.
 
 ### Language-Specific Rule Configuration
 
-For each language, you can enable or disable specific rules:
+By default every bundled rule for an enabled language runs. Use an enabled-rules
+list to run only the listed rules. The log warns about IDs that match no rule.
+If every ID is unknown, the scanner runs every rule for that language. Use the
+`id` values in [`socket_basics/rules/`](../socket_basics/rules/) or in your custom
+rule files. C and C++ have independent allowlists. C# and .NET use the same
+analyzer and combine the lists for enabled aliases.
 
 **Pattern:** `--<language>-enabled-rules` or `--<language>-disabled-rules`
 
 **Examples:**
 ```bash
 # Enable specific Python rules
-socket-basics --python --python-enabled-rules "sql-injection,xss-detection"
+socket-basics --python --python-enabled-rules "python-sql-injection,python-command-injection"
 
 # Disable specific JavaScript rules
-socket-basics --javascript --javascript-disabled-rules "console-log,debugger-statement"
+socket-basics --javascript --javascript-disabled-rules "js-debugger-statement,js-parseint-missing-radix"
 
 # Enable specific Go rules
-socket-basics --go --go-enabled-rules "error-handling,sql-injection"
+socket-basics --go --go-enabled-rules "go-sql-format-string,go-hardcoded-credentials"
 ```
 
 **Available for:**
@@ -861,6 +866,12 @@ not fail the overall scan, so check the log rather than the exit code.
   (`~/.cache/socket/coana` by default). A fresh container downloads it on every
   run unless that directory is persisted. With a warm cache, Tier 1 does not
   contact `storage.googleapis.com` at all.
+- **If `storage.googleapis.com` is blocked**, set `SOCKET_COANA_MIRROR_URL` to
+  an https mirror of Socket's download bucket, such as an Artifactory remote
+  repository, and pass it to the container (`-e SOCKET_COANA_MIRROR_URL=...`).
+  Tier 1 then downloads the engine from the mirror. It needs Socket npm CLI
+  1.19.0 or later, and Socket Python CLI 2.15.10 or later for `socketcli` in
+  the heavy image.
 - `SOCKET_CLI_COANA_LAUNCHER` has no effect.
   `SOCKET_CLI_COANA_LOCAL_PATH` still runs a local copy of the engine instead.
 - `--reach-version` in `socket_additional_params` can only select engine
