@@ -1178,10 +1178,6 @@ class TestTrivyDockerfileScanHonorsTheResolvedScope:
     def test_scope_without_a_dockerfile_leaves_the_configured_ones_unscanned(
         self, tmp_path, monkeypatch
     ):
-        # The connector resolves a configured Dockerfile against the working
-        # directory before the workspace, and this repository has a Dockerfile
-        # of its own, so run from the workspace to keep the paths unambiguous.
-        monkeypatch.chdir(tmp_path)
         (tmp_path / "Dockerfile").write_text("FROM alpine\n")
         (tmp_path / "app.py").write_text("x = 1\n")
         scanned = _record_trivy_paths(monkeypatch)
@@ -1191,7 +1187,6 @@ class TestTrivyDockerfileScanHonorsTheResolvedScope:
         assert scanned == []
 
     def test_scope_still_narrows_to_the_changed_dockerfile(self, tmp_path, monkeypatch):
-        monkeypatch.chdir(tmp_path)
         (tmp_path / "Dockerfile").write_text("FROM alpine\n")
         (tmp_path / "web.Dockerfile").write_text("FROM nginx\n")
         scanned = _record_trivy_paths(monkeypatch)
@@ -1203,12 +1198,11 @@ class TestTrivyDockerfileScanHonorsTheResolvedScope:
         )
 
         scanner.scan_dockerfiles()
-        assert scanned == ["web.Dockerfile"]
+        assert scanned == [str(tmp_path.resolve() / "web.Dockerfile")]
 
     def test_successful_scope_still_wins_when_scan_all_is_set(
         self, tmp_path, monkeypatch
     ):
-        monkeypatch.chdir(tmp_path)
         (tmp_path / "Dockerfile").write_text("FROM alpine\n")
         (tmp_path / "app.py").write_text("x = 1\n")
         scanned = _record_trivy_paths(monkeypatch)
@@ -1222,7 +1216,6 @@ class TestTrivyDockerfileScanHonorsTheResolvedScope:
     def test_scan_all_after_failed_resolution_scans_configured_dockerfiles(
         self, tmp_path, monkeypatch
     ):
-        monkeypatch.chdir(tmp_path)
         (tmp_path / "Dockerfile").write_text("FROM alpine\n")
         (tmp_path / "staged.Dockerfile").write_text("FROM busybox\n")
         staged_calls = []
@@ -1241,7 +1234,7 @@ class TestTrivyDockerfileScanHonorsTheResolvedScope:
 
         scanner.scan_dockerfiles()
         assert staged_calls == []
-        assert scanned == ["Dockerfile"]
+        assert scanned == [str(tmp_path.resolve() / "Dockerfile")]
 
     def test_staged_fallback_without_a_dockerfile_keeps_the_configured_ones(
         self, tmp_path, monkeypatch
@@ -1252,7 +1245,6 @@ class TestTrivyDockerfileScanHonorsTheResolvedScope:
         own. A staged file that happens not to be a Dockerfile is not a request
         to leave the configured Dockerfile unscanned.
         """
-        monkeypatch.chdir(tmp_path)
         (tmp_path / "Dockerfile").write_text("FROM alpine\n")
         scanned = _record_trivy_paths(monkeypatch)
         monkeypatch.setattr(
@@ -1262,4 +1254,106 @@ class TestTrivyDockerfileScanHonorsTheResolvedScope:
         scanner = self._scanner(tmp_path, changed_files=[], scope_requested=False)
 
         scanner.scan_dockerfiles()
-        assert scanned == ["Dockerfile"]
+        assert scanned == [str(tmp_path.resolve() / "Dockerfile")]
+
+
+class TestTrivyDockerfileTargetsCannotBecomeFlags:
+    """A pull request controls the names of the files it changes.
+
+    A changed file such as ``--output=Dockerfile`` must never reach Trivy as
+    an option, so targets are absolute paths placed after ``--``, and
+    changed-file names that start with ``-`` are dropped.
+    """
+
+    def _scanner(self, tmp_path, changed_files, dockerfiles='Dockerfile'):
+        from socket_basics.core.connector.trivy.trivy import TrivyScanner
+
+        values = {
+            "dockerfile_scanning_enabled": True,
+            "dockerfiles": dockerfiles,
+            "changed_files": changed_files,
+            "changed_files_scope_requested": True,
+        }
+        config = SimpleNamespace(workspace=tmp_path, _config=values)
+        config.get = lambda key, default=None: values.get(key, default)
+        scanner = TrivyScanner.__new__(TrivyScanner)
+        scanner.config = config
+        return scanner
+
+    def _record_commands(self, monkeypatch):
+        commands = []
+
+        def fake_run(cmd, *args, **kwargs):
+            commands.append(cmd)
+            out_index = cmd.index('--output') + 1
+            with open(cmd[out_index], 'w') as fh:
+                json.dump({"Results": []}, fh)
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        monkeypatch.setattr(
+            "socket_basics.core.connector.trivy.trivy.subprocess.run", fake_run
+        )
+        return commands
+
+    @pytest.mark.parametrize("flag_name", ["--output=Dockerfile", "--config=evil/Dockerfile"])
+    def test_flag_shaped_changed_file_is_rejected_and_logged(
+        self, tmp_path, monkeypatch, caplog, flag_name
+    ):
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "Dockerfile").write_text("FROM alpine\n")
+        (tmp_path / flag_name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / flag_name).write_text("FROM busybox\n")
+        commands = self._record_commands(monkeypatch)
+        scanner = self._scanner(tmp_path, changed_files=[flag_name, "Dockerfile"])
+
+        with caplog.at_level(logging.WARNING):
+            scanner.scan_dockerfiles()
+
+        assert [cmd[-2:] for cmd in commands] == [
+            ["--", str(tmp_path.resolve() / "Dockerfile")]
+        ]
+        assert all(flag_name not in arg for cmd in commands for arg in cmd)
+        assert any(flag_name in record.getMessage() for record in caplog.records)
+        assert (tmp_path / "Dockerfile").read_text() == "FROM alpine\n"
+
+    def test_target_follows_the_option_terminator(self, tmp_path, monkeypatch):
+        (tmp_path / "docker").mkdir()
+        (tmp_path / "docker" / "Dockerfile").write_text("FROM alpine\n")
+        commands = self._record_commands(monkeypatch)
+        scanner = self._scanner(tmp_path, changed_files=["docker/Dockerfile"])
+
+        scanner.scan_dockerfiles()
+
+        assert len(commands) == 1
+        assert commands[0][-2:] == ["--", str(tmp_path.resolve() / "docker" / "Dockerfile")]
+
+    def test_relative_target_resolves_against_the_workspace_not_the_cwd(
+        self, tmp_path, monkeypatch
+    ):
+        workspace = tmp_path / "workspace"
+        elsewhere = tmp_path / "elsewhere"
+        workspace.mkdir()
+        elsewhere.mkdir()
+        (workspace / "Dockerfile").write_text("FROM alpine\n")
+        (elsewhere / "Dockerfile").write_text("FROM busybox\n")
+        monkeypatch.chdir(elsewhere)
+        commands = self._record_commands(monkeypatch)
+        scanner = self._scanner(workspace, changed_files=["Dockerfile"])
+
+        scanner.scan_dockerfiles()
+
+        assert [cmd[-1] for cmd in commands] == [str(workspace.resolve() / "Dockerfile")]
+
+    def test_configured_target_outside_the_workspace_is_skipped(
+        self, tmp_path, monkeypatch
+    ):
+        workspace = tmp_path / "workspace"
+        workspace.mkdir()
+        (tmp_path / "Dockerfile").write_text("FROM busybox\n")
+        commands = self._record_commands(monkeypatch)
+        scanner = self._scanner(
+            workspace, changed_files=["../Dockerfile"], dockerfiles="../Dockerfile"
+        )
+
+        assert scanner.scan_dockerfiles() == {}
+        assert commands == []
