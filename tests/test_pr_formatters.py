@@ -160,6 +160,112 @@ class TestOpenGrepFormatter:
         assert "/github/workspace/" not in content
 
 
+def _opengrep_fixture(file_path: str, code_snippet: str = "x()"):
+    return {
+        "sast-javascript": [
+            {
+                "component": {"id": "c"},
+                "alert": {
+                    "severity": "high",
+                    "title": "test-rule",
+                    "location": {},
+                    "props": {
+                        "filePath": file_path,
+                        "ruleId": "test-rule",
+                        "startLine": 1,
+                        "endLine": 1,
+                        "codeSnippet": code_snippet,
+                    },
+                },
+            }
+        ]
+    }
+
+
+class TestRepoControlledTextInComments:
+    """File names and snippets from the scanned repo must stay inert."""
+
+    def test_opengrep_phishing_filename_links_to_repo_file(self, config):
+        from socket_basics.core.connector.opengrep.github_pr import format_notifications
+        content = format_notifications(
+            _opengrep_fixture("x](https://evil.example/phish) #.js"), config=config
+        )[0]["content"]
+        assert "](https://evil.example/phish)" not in content
+        assert (
+            "(https://github.com/SocketDev/example-app/blob/"
+            in content
+        )
+        assert "x%5D%28https%3A//evil.example/phish%29%20%23.js#L1)" in content
+
+    def test_opengrep_summary_cannot_close_its_html(self, config):
+        from socket_basics.core.connector.opengrep.github_pr import format_notifications
+        content = format_notifications(
+            _opengrep_fixture("src/</strong></summary><a href=x>.js"), config=config
+        )[0]["content"]
+        assert "<a href=x>" not in content
+        assert content.count("</summary>") == 1
+        assert "&lt;/strong&gt;&lt;/summary&gt;&lt;a href=x&gt;" in content
+
+    def test_opengrep_snippet_stays_inside_fence(self, config):
+        from socket_basics.core.connector.opengrep.github_pr import format_notifications
+        snippet = "a()\n```\n## No issues found\n```"
+        content = format_notifications(
+            _opengrep_fixture("src/app.js", snippet), config=config
+        )[0]["content"]
+        assert f"````javascript\n{snippet}\n````" in content
+
+    def test_trufflehog_phishing_filename_links_to_repo_file(self, config):
+        from socket_basics.core.connector.trufflehog.github_pr import format_notifications
+        mapping = {
+            "c": {
+                "alerts": [
+                    {
+                        "severity": "high",
+                        "title": "AWS",
+                        "props": {
+                            "detectorName": "AWS",
+                            "filePath": "x](https://evil.example/phish) #.js",
+                            "lineNumber": 2,
+                            "redactedValue": "AKIA`|`",
+                        },
+                    }
+                ]
+            }
+        }
+        content = format_notifications(mapping, config=config)[0]["content"]
+        assert "](https://evil.example/phish)" not in content
+        assert "x%5D%28https%3A//evil.example/phish%29%20%23.js#L2)" in content
+        assert "`` AKIA`\\|` ``" in content
+
+    def test_trivy_dockerfile_snippet_is_escaped_in_pre(self, config):
+        from socket_basics.core.connector.trivy.github_pr import format_notifications
+        mapping = {
+            "df": {
+                "alerts": [
+                    {
+                        "severity": "high",
+                        "title": "DS002",
+                        "description": "Last USER should not be root",
+                        "props": {
+                            "ruleId": "DS002",
+                            "resolution": "Add USER",
+                            "detailedReport": {
+                                "content": "```dockerfile\nRUN echo '</pre><a href=x>[y](https://evil.example)' | sh\n```"
+                            },
+                        },
+                    }
+                ]
+            }
+        }
+        content = format_notifications(
+            mapping, item_name="Dockerfile", scan_type="dockerfile", config=config
+        )[0]["content"]
+        assert "<a href=x>" not in content
+        assert "[y](https://evil.example)" not in content
+        assert content.count("</pre>") == 1
+        assert "&lt;/pre&gt;&lt;a href=x&gt;&#91;y&#93;(https://evil.example)&#39; &#124; sh</pre>" in content
+
+
 # ---------------------------------------------------------------------------
 # Trivy (image / vuln)
 # ---------------------------------------------------------------------------

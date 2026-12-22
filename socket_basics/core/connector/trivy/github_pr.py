@@ -104,7 +104,11 @@ def format_notifications(mapping: Dict[str, Any], item_name: str = "Unknown", sc
                                 if code_matches:
                                     actual_code = code_matches[0].strip()
                                     # Format with <pre> tags and <br> for line breaks
-                                    formatted_code = f"<pre>{actual_code.replace(chr(10), '<br>')}</pre>"
+                                    escaped_lines = [
+                                        helpers.escape_markdown_text(code_line)
+                                        for code_line in actual_code.split('\n')
+                                    ]
+                                    formatted_code = f"<pre>{'<br>'.join(escaped_lines)}</pre>"
                                     message = f"{message}<br><br>{formatted_code}"
                         
                         unsorted_rows.append((
@@ -255,7 +259,7 @@ def format_notifications(mapping: Dict[str, Any], item_name: str = "Unknown", sc
 <summary>{vuln_header}</summary>
 
 
-**Package:** `{vuln['package']}`
+**Package:** {helpers.format_inline_code(vuln['package'])}
 
 **Installed Version:** {vuln['installed_version']}
 

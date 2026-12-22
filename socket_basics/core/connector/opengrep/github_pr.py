@@ -216,7 +216,7 @@ def format_notifications(groups: Dict[str, List[Dict[str, Any]]], config=None) -
                     )
                     content_lines.append(collapsible)
                 else:
-                    content_lines.append(f"#### `{display_path}`")
+                    content_lines.append(f"#### {helpers.format_inline_code(display_path)}")
                     content_lines.append("")
                     content_lines.append(file_content)
             

@@ -13,6 +13,7 @@ These utilities are designed to work with any security scanner (SAST, SCA, secre
 import re
 from typing import Dict, Any, Optional, List, Tuple
 from pathlib import Path
+from urllib.parse import quote
 
 # coerce_bool lives in the config layer so the environment loader, a Socket
 # dashboard config and these flags all read a string the same way.
@@ -83,6 +84,62 @@ def wrap_pr_comment_section(
 {scan_link}
 {body}
 <!-- {section_id} end -->"""
+
+
+# ============================================================================
+# Escaping repo-controlled text
+# ============================================================================
+
+# Numeric entities render the same in markdown text, link text, table cells
+# and inline HTML such as <summary>, whereas backslash escapes only work in
+# markdown and show up literally inside HTML blocks.
+_MARKDOWN_ENTITIES = {
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+    '\\': '&#92;',
+    '`': '&#96;',
+    '*': '&#42;',
+    '_': '&#95;',
+    '[': '&#91;',
+    ']': '&#93;',
+    '|': '&#124;',
+    '~': '&#126;',
+}
+
+_BACKTICK_RUN = re.compile(r'`+')
+_LINE_BREAKS = re.compile(r'[\r\n]+')
+
+
+def escape_markdown_text(text: Any) -> str:
+    """Escape untrusted text for inline use in markdown or HTML.
+
+    Safe in plain markdown, link text, table cells and inside HTML elements
+    such as ``<summary>``, ``<strong>`` and ``<pre>``. Line breaks become
+    spaces so the text cannot start a new markdown block.
+    """
+    if text is None:
+        return ''
+    flat = _LINE_BREAKS.sub(' ', str(text))
+    return ''.join(_MARKDOWN_ENTITIES.get(ch, ch) for ch in flat)
+
+
+def code_fence_for(code: str) -> str:
+    """Return a backtick fence longer than any backtick run in ``code``."""
+    longest = max((len(run) for run in _BACKTICK_RUN.findall(code or '')), default=0)
+    return '`' * max(3, longest + 1)
+
+
+def format_inline_code(text: Any) -> str:
+    """Wrap untrusted text in an inline code span it cannot close early."""
+    value = _LINE_BREAKS.sub(' ', '' if text is None else str(text))
+    longest = max((len(run) for run in _BACKTICK_RUN.findall(value)), default=0)
+    fence = '`' * (longest + 1)
+    if longest or value.startswith(' ') or value.endswith(' '):
+        return f"{fence} {value} {fence}"
+    return f"{fence}{value}{fence}"
 
 
 # ============================================================================
@@ -256,8 +313,17 @@ def build_github_file_url(
     except (ValueError, TypeError):
         line_end = None
 
-    # Base URL
-    url = f"https://github.com/{repository}/blob/{commit_hash}/{clean_path}"
+    segments = clean_path.split('/')
+    # Git never stores "." or ".." path segments; letting them through would
+    # let a reported path walk the link out of this repository.
+    if any(segment in ('.', '..') for segment in segments):
+        return ''
+    encoded_path = '/'.join(quote(segment, safe='') for segment in segments)
+
+    url = (
+        f"https://github.com/{quote(str(repository), safe='/')}"
+        f"/blob/{quote(str(commit_hash), safe='')}/{encoded_path}"
+    )
 
     # Add line anchor
     if line_start is not None:
@@ -294,6 +360,7 @@ def format_file_location_link(
     """
     # Clean workspace prefixes from display path
     display_path = clean_filepath(filepath)
+    link_text = escape_markdown_text(display_path)
 
     # Coerce line numbers to int (callers may pass strings or empty values)
     try:
@@ -308,11 +375,11 @@ def format_file_location_link(
     # Build display text using file:line convention
     if line_start is not None:
         if line_end is not None and line_end != line_start:
-            location_text = f"`{display_path}:{line_start}-{line_end}`"
+            location_text = format_inline_code(f"{display_path}:{line_start}-{line_end}")
         else:
-            location_text = f"`{display_path}:{line_start}`"
+            location_text = format_inline_code(f"{display_path}:{line_start}")
     else:
-        location_text = f"`{display_path}`"
+        location_text = format_inline_code(display_path)
 
     # Add link if enabled and metadata available
     if enable_links and repository and commit_hash:
@@ -321,11 +388,11 @@ def format_file_location_link(
             # Make the entire location clickable (no backticks inside link text)
             if line_start is not None:
                 if line_end is not None and line_end != line_start:
-                    return f"[{display_path}:{line_start}-{line_end}]({url})"
+                    return f"[{link_text}:{line_start}-{line_end}]({url})"
                 else:
-                    return f"[{display_path}:{line_start}]({url})"
+                    return f"[{link_text}:{line_start}]({url})"
             else:
-                return f"[{display_path}]({url})"
+                return f"[{link_text}]({url})"
 
     return location_text
 
@@ -453,7 +520,7 @@ def create_collapsible_section(
     """Create a collapsible <details> section with optional severity summary.
 
     Args:
-        title: Section title (will be bolded)
+        title: Section title as plain text (escaped, then bolded)
         content: Section content (markdown)
         severity_counts: Optional severity counts to show in summary
         auto_expand: Whether to auto-expand the section
@@ -461,7 +528,7 @@ def create_collapsible_section(
     Returns:
         Markdown collapsible section
     """
-    summary_line = f"<strong>{title}</strong>"
+    summary_line = f"<strong>{escape_markdown_text(title)}</strong>"
 
     if severity_counts:
         severity_summary = build_severity_summary(severity_counts)
@@ -511,7 +578,8 @@ def format_code_block(
     if not lang and filepath:
         lang = detect_language_from_filename(filepath)
 
-    return f"```{lang}\n{code}\n```"
+    fence = code_fence_for(code)
+    return f"{fence}{lang}\n{code}\n{fence}"
 
 
 # ============================================================================
