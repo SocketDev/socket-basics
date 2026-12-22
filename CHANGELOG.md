@@ -14,6 +14,10 @@ Minor rather than patch: the bundled CLIs change accepted options, dynamic
 SBOM defaults, and blocking behavior. Review the upgrade notes before updating.
 
 ### Upgrade notes
+- **`<language>_enabled_rules` now takes effect.** An explicit allowlist
+  narrows the scan for that language. Clear the list at its source or set
+  `all_rules_enabled: 'true'` to run every rule. If every listed ID is unknown,
+  the scanner logs a warning and runs every rule for the language.
 - **Socket Tier 1 rejects four options in `socket_additional_params` that it
   used to ignore.** Socket npm CLI 1.19.0 and later make `socket scan reach`
   fail on `--ignore-unresolved`, `--exclude-configs`, `--include-configs` and
@@ -79,6 +83,16 @@ SBOM defaults, and blocking behavior. Review the upgrade notes before updating.
 - CI verifies the downloaded OpenGrep binary's SHA-256 checksum, passes only
   the required Docker Hub secrets to the publish workflow, and reuses Docker
   layers only within the same job. (#149)
+
+### Fixed
+- SAST applies explicit rule allowlists and keeps finding fingerprints stable
+  when the installed rules directory is read-only. C and C++ have independent
+  allowlists. C# and .NET refer to the same analyzer and combine their lists.
+- The Action and CLI default to empty rule allowlists. An empty list runs every
+  bundled rule for the enabled language.
+- All-languages scans skip Erlang and Objective-C rule files because OpenGrep
+  cannot load them.
+- Temporary custom and filtered SAST rule files are removed after each scan.
 
 ## [3.5.0] - 2026-11-13
 
