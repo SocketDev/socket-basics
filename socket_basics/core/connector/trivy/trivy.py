@@ -15,6 +15,31 @@ from . import github_pr, slack, ms_teams, ms_sentinel, sumologic, console, jira,
 # Import shared formatters
 from ...formatters import get_all_formatters
 
+
+def _trivy_cache_dir() -> str:
+    """Trivy's default cache location, named explicitly.
+
+    Passing it on the command line keeps a scanned repository's trivy.yaml
+    from redirecting cache writes elsewhere.
+    """
+    cache_home = os.environ.get('XDG_CACHE_HOME') or str(Path.home() / '.cache')
+    return str(Path(cache_home) / 'trivy')
+
+
+def _untrusted_config_args(secret_config: bool = True) -> List[str]:
+    """Flags that stop Trivy loading configuration from its working directory.
+
+    Trivy reads trivy.yaml, .trivyignore and trivy-secret.yaml from the
+    current directory by default, which is the scanned repository. An empty
+    path disables each of them. ``trivy config`` has no ``--secret-config``
+    flag, so callers of that subcommand pass ``secret_config=False``.
+    """
+    args = ['--config', '', '--ignorefile', '']
+    if secret_config:
+        args += ['--secret-config', '']
+    args += ['--cache-dir', _trivy_cache_dir()]
+    return args
+
 class TrivyScanner(BaseConnector):
     """Trivy container scanner implementation"""
 
@@ -199,6 +224,7 @@ class TrivyScanner(BaseConnector):
                     cmd = [
                         'trivy',
                         'config',
+                        *_untrusted_config_args(secret_config=False),
                         '--format', 'json',
                         '--output', temp_file.name,
                         str(dockerfile_path)
@@ -276,6 +302,7 @@ class TrivyScanner(BaseConnector):
                     cmd = [
                         'trivy',
                         'image',
+                        *_untrusted_config_args(),
                         '--format', 'json',
                         '--output', temp_file.name,
                         image
@@ -377,6 +404,7 @@ class TrivyScanner(BaseConnector):
                     cmd = [
                         'trivy',
                         'fs',
+                        *_untrusted_config_args(),
                         '--format', 'json',
                         '--output', temp_file.name,
                         '--scanners', 'vuln',
