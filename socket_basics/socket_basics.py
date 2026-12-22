@@ -19,6 +19,7 @@ import os
 from pathlib import Path
 from typing import Dict, Any, Optional
 import hashlib
+import tempfile
 try:
     # Python 3.11+
     import tomllib
@@ -64,6 +65,36 @@ def count_blocking_alerts(results: Dict[str, Any]) -> int:
             if alert.get('severity') in ['high', 'critical']:
                 blocking_alerts += 1
     return blocking_alerts
+
+
+def write_facts_file(output_path: Path, data: Dict[str, Any]) -> None:
+    """Atomically replace ``output_path`` with ``data`` as JSON.
+
+    The temporary file gets a fresh, exclusive name, and ``os.replace`` swaps the
+    directory entry itself, so a symlink planted at either name is never followed.
+    """
+    if output_path.parent and not output_path.parent.exists():
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=output_path.name + '.', suffix='.tmp', dir=str(output_path.parent)
+    )
+    try:
+        # mkstemp creates 0600; keep the facts file readable like a normal write.
+        os.chmod(tmp_name, 0o644)
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(data, f, indent=2)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except Exception:
+                pass
+        os.replace(tmp_name, str(output_path))
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 class SecurityScanner:
@@ -124,61 +155,28 @@ class SecurityScanner:
     def save_results(self, results: Dict[str, Any], filename: str = '.socket.facts.json'):
         """Save results to a Socket facts JSON file"""
         output_path = Path(self.config.output_dir) / filename
-        tmp_path = output_path.with_name(output_path.name + '.tmp')
-
-        # Ensure parent directory exists
-        if output_path.parent and not output_path.parent.exists():
-            output_path.parent.mkdir(parents=True, exist_ok=True)
 
         mem_components = results.get('components', []) or []
 
         final_components: list = []
-        if mem_components:
-            for c in mem_components:
-                # If connector returned a wrapper containing 'data', expand and
-                # append inner components verbatim. Do not append the wrapper
-                # itself so connectors control what appears in the final list.
-                if isinstance(c, dict) and isinstance(c.get('data'), list):
-                    data_list = c.get('data') or []
-                    for inner in data_list:
-                        try:
-                            ic = deepcopy(inner)
-                        except Exception:
-                            ic = inner
-                        final_components.append(ic)
-                else:
-                    final_components.append(c)
-        else:
-            # No in-memory components: try to preserve existing tmp file if present
-            try:
-                if tmp_path.exists():
-                    with open(tmp_path, 'r', encoding='utf-8') as tf:
-                        tmp_data = json.load(tf) or {}
-                        final_components = tmp_data.get('components', []) or []
-            except Exception:
-                logger.debug('Failed to read existing tmp output; proceeding with empty components')
+        for c in mem_components:
+            # If connector returned a wrapper containing 'data', expand and
+            # append inner components verbatim. Do not append the wrapper
+            # itself so connectors control what appears in the final list.
+            if isinstance(c, dict) and isinstance(c.get('data'), list):
+                data_list = c.get('data') or []
+                for inner in data_list:
+                    try:
+                        ic = deepcopy(inner)
+                    except Exception:
+                        ic = inner
+                    final_components.append(ic)
+            else:
+                final_components.append(c)
 
-        final_results = {'components': final_components}
-    # qualifiers coercion removed: connectors should provide serializable
-    # values for any optional fields. No automatic coercion is performed.
-        # Ensure components are dicts; leave field normalization to earlier pass
-        # Do not perform legacy normalization on components when saving results.
-        # Components should already contain a `scanners` list (set by connectors or aggregated
-        # during normalization in run_all_scans). We preserve components verbatim here.
-
-        # Write final results to tmp and atomically move into place
-        with open(tmp_path, 'w', encoding='utf-8') as f:
-            json.dump(final_results, f, indent=2)
-            f.flush()
-            try:
-                os.fsync(f.fileno())
-            except Exception:
-                pass
-
-        try:
-            os.replace(str(tmp_path), str(output_path))
-        except Exception:
-            tmp_path.rename(output_path)
+        # Components should already contain a `scanners` list (set by connectors or
+        # aggregated during normalization in run_all_scans); they are saved verbatim.
+        write_facts_file(output_path, {'components': final_components})
 
         logger.info(f"Results saved to: {output_path}")
         return output_path
@@ -416,15 +414,8 @@ def main():
             workspace_path = Path(args.workspace)
             out_path = workspace_path / out_path
         
-        # If file exists, remove it to ensure fresh start
-        if out_path.exists():
-            out_path.unlink()
-        # Ensure parent directory exists
-        if out_path.parent and not out_path.parent.exists():
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-        # Create an initial empty socket facts file
-        with open(out_path, 'w') as f:
-            json.dump({"components": []}, f, indent=2)
+        # Start from an empty socket facts file
+        write_facts_file(out_path, {"components": []})
         logger.info(f"Initialized output file at {out_path}")
     except Exception as _e:
         logger.warning(f"Failed to initialize output file: {_e}")
