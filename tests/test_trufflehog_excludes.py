@@ -176,11 +176,11 @@ def test_scan_passes_one_exclude_paths_flag_and_cleans_up(tmp_path, monkeypatch)
     command = captured["command"]
     assert command.count("--exclude-paths") == 1
     assert captured["exists_during_run"] is True
-    # Three configured directories, plus the facts file this run writes and the
-    # temporary name it is staged under.
+    # Three configured directories, plus the facts file this run writes, the
+    # temporary names it is staged under, and the legacy fixed temporary name.
     facts_patterns = [p for p in captured["contents"] if "facts" in p]
-    assert len(facts_patterns) == 2
-    assert len(captured["contents"]) == 5
+    assert len(facts_patterns) == 3
+    assert len(captured["contents"]) == 6
     assert not Path(command[command.index("--exclude-paths") + 1]).exists()
 
 
@@ -221,6 +221,8 @@ def test_output_file_patterns_are_absolute_for_relative_output_dir(tmp_path, mon
 
     assert scanner._path_matches_patterns(str(tmp_path / ".socket.facts.json"), patterns)
     assert scanner._path_matches_patterns(str(tmp_path / ".socket.facts.json.tmp"), patterns)
+    assert scanner._path_matches_patterns(str(tmp_path / ".socket.facts.json.k2x9a1.tmp"), patterns)
+    assert not scanner._path_matches_patterns(str(tmp_path / "other.json.k2x9a1.tmp"), patterns)
 
 
 def test_process_results_strips_absolute_workspace_from_output_and_id(tmp_path):

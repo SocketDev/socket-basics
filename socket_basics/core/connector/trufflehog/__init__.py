@@ -193,6 +193,7 @@ class TruffleHogScanner(BaseConnector):
         patterns = []
         for candidate in (output_path, output_path.with_name(output_path.name + '.tmp')):
             patterns.append(rf'^{self._path_regex(str(candidate))}$')
+        patterns.append(rf'^{self._path_regex(str(output_path))}\.[^/\\]+\.tmp$')
         return patterns
 
     def _write_exclude_file(self, exclude_dirs: Any) -> str | None:

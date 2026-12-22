@@ -66,6 +66,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - All-languages scans skip Erlang and Objective-C rule files because OpenGrep
   cannot load them.
 - Temporary custom and filtered SAST rule files are removed after each scan.
+- The `.socket.facts.json` output is written under a fresh temporary name and
+  moved into place, so a symlink in the workspace no longer redirects the write
+  outside it. A scan with no findings no longer reuses a leftover
+  `.socket.facts.json.tmp` file.
 
 ## [3.5.0] - 2026-11-13
 
