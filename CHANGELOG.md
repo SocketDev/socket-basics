@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Upgrade notes
+- **Trivy no longer reads `.trivyignore`, `trivy.yaml` or `trivy-secret.yaml`
+  from the scanned repository.** Findings those files used to hide now appear.
+  Trivy's cache stays in `$XDG_CACHE_HOME/trivy` (or `~/.cache/trivy`)
+  whatever the repository configures.
 - **`<language>_enabled_rules` now takes effect.** An explicit allowlist
   narrows the scan for that language. Clear the list at its source or set
   `all_rules_enabled: 'true'` to run every rule. If every listed ID is unknown,
@@ -58,6 +62,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   now require `socketdev>=3.6.4`.
 
 ### Fixed
+- Trivy Dockerfile, image and filesystem scans no longer load configuration
+  from the scanned repository, so a repository cannot suppress its own
+  findings or move Trivy's cache.
 - SAST applies explicit rule allowlists and keeps finding fingerprints stable
   when the installed rules directory is read-only. C and C++ have independent
   allowlists. C# and .NET refer to the same analyzer and combine their lists.
