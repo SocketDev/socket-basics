@@ -3,7 +3,7 @@ import subprocess
 import tempfile
 import os
 from pathlib import Path
-from typing import Dict, List, Any
+from typing import Any, Dict, List, Optional
 
 from .utils import logger
 from ..base import BaseConnector
@@ -183,15 +183,8 @@ class TrivyScanner(BaseConnector):
         results = {}
 
         for dockerfile in dockerfiles:
-            # Resolve dockerfile path: prefer given path if it exists, otherwise join with workspace
-            candidate_a = Path(dockerfile)
-            candidate_b = self.config.workspace / dockerfile
-            if candidate_a.exists():
-                dockerfile_path = candidate_a
-            elif candidate_b.exists():
-                dockerfile_path = candidate_b
-            else:
-                logger.warning(f"Dockerfile not found: {candidate_a} or {candidate_b}")
+            dockerfile_path = self._resolve_dockerfile(dockerfile)
+            if dockerfile_path is None:
                 continue
 
             try:
@@ -201,6 +194,7 @@ class TrivyScanner(BaseConnector):
                         'config',
                         '--format', 'json',
                         '--output', temp_file.name,
+                        '--',
                         str(dockerfile_path)
                     ]
 
@@ -242,9 +236,33 @@ class TrivyScanner(BaseConnector):
         for changed_file in changed_files:
             if 'dockerfile' not in Path(changed_file).name.lower():
                 continue
+            if changed_file.startswith('-'):
+                logger.warning(f"Ignoring changed file whose name starts with '-': {changed_file!r}")
+                continue
             if (self.config.workspace / changed_file).exists():
                 dockerfiles.append(changed_file)
         return dockerfiles
+
+    def _resolve_dockerfile(self, dockerfile: str) -> Optional[Path]:
+        """Resolve a Dockerfile entry to an absolute path to hand to Trivy.
+
+        Relative entries are taken against the workspace, never the current
+        directory, and must stay inside it. Absolute entries come only from
+        the operator's own configuration and are used as given.
+        """
+        workspace = Path(self.config.workspace).resolve()
+        candidate = Path(dockerfile)
+        if candidate.is_absolute():
+            dockerfile_path = candidate.resolve()
+        else:
+            dockerfile_path = (workspace / candidate).resolve()
+            if not dockerfile_path.is_relative_to(workspace):
+                logger.warning(f"Ignoring Dockerfile outside the workspace: {dockerfile!r}")
+                return None
+        if not dockerfile_path.exists():
+            logger.warning(f"Dockerfile not found: {dockerfile_path}")
+            return None
+        return dockerfile_path
 
     def scan_images(self) -> Dict[str, Any]:
         """Run Trivy image scanning"""
