@@ -73,6 +73,7 @@ jobs:
       python_deps_changed: ${{ steps.diff.outputs.python_deps_changed }}
       app_tests_docker_changed: ${{ steps.diff.outputs.app_tests_docker_changed }}
       workflow_or_action_changed: ${{ steps.diff.outputs.workflow_or_action_changed }}
+      sfw_setup_changed: ${{ steps.diff.outputs.sfw_setup_changed }}
       is_trusted: ${{ steps.trust.outputs.is_trusted }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -108,6 +109,10 @@ jobs:
             echo "python_deps_changed=$(has_file '^(pyproject\.toml|uv\.lock)$')"
             echo "app_tests_docker_changed=$(has_file '^app_tests/Dockerfile$')"
             echo "workflow_or_action_changed=$(has_file '^\.github/workflows/|^\.github/actions/|^action\.yml$|^\.github/dependabot\.yml$')"
+            # Changes to the firewall setup itself run the sfw smoke jobs, so an
+            # action bump is tested on its own PR rather than on the next
+            # dependency PR.
+            echo "sfw_setup_changed=$(has_file '^\.github/actions/setup-sfw/|^\.github/workflows/dependency-review\.yml$')"
           } >> "$GITHUB_OUTPUT"
 
       - name: Classify PR trust
@@ -159,7 +164,10 @@ jobs:
   # anonymous free edition. Never references the token.
   python-sfw-smoke-free:
     needs: inspect
-    if: needs.inspect.outputs.python_deps_changed == 'true' && needs.inspect.outputs.is_trusted != 'true'
+    if: |
+      (needs.inspect.outputs.python_deps_changed == 'true' ||
+        needs.inspect.outputs.sfw_setup_changed == 'true') &&
+      needs.inspect.outputs.is_trusted != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -219,7 +227,10 @@ jobs:
   # dependency-review-gate, not a manual approval gate.
   python-sfw-smoke-enterprise:
     needs: inspect
-    if: needs.inspect.outputs.python_deps_changed == 'true' && needs.inspect.outputs.is_trusted == 'true'
+    if: |
+      (needs.inspect.outputs.python_deps_changed == 'true' ||
+        needs.inspect.outputs.sfw_setup_changed == 'true') &&
+      needs.inspect.outputs.is_trusted == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: socket-firewall
@@ -333,6 +344,7 @@ jobs:
         env:
           INSPECT_RESULT: ${{ needs.inspect.result }}
           DEPS_CHANGED: ${{ needs.inspect.outputs.python_deps_changed }}
+          SFW_SETUP_CHANGED: ${{ needs.inspect.outputs.sfw_setup_changed }}
           IS_TRUSTED: ${{ needs.inspect.outputs.is_trusted }}
           FREE_RESULT: ${{ needs.python-sfw-smoke-free.result }}
           ENTERPRISE_RESULT: ${{ needs.python-sfw-smoke-enterprise.result }}
@@ -362,20 +374,21 @@ jobs:
             fi
           done
 
-          # Rule 2: when deps changed, the required SFW edition must have run+passed.
-          if [ "$DEPS_CHANGED" = "true" ]; then
+          # Rule 2: when deps or the firewall setup changed, the required SFW
+          # edition must have run+passed.
+          if [ "$DEPS_CHANGED" = "true" ] || [ "$SFW_SETUP_CHANGED" = "true" ]; then
             if [ "$IS_TRUSTED" = "true" ]; then
               edition="enterprise"; required="$ENTERPRISE_RESULT"
             else
               edition="free"; required="$FREE_RESULT"
             fi
-            echo "Python deps changed; required Socket Firewall edition: $edition ($required)"
+            echo "Python deps or firewall setup changed; required Socket Firewall edition: $edition ($required)"
             if [ "$required" != "success" ]; then
-              echo "::error::Required Socket Firewall smoke ($edition) did not succeed (result: $required). This PR changes Python dependencies and must pass the Socket Firewall check before merge."
+              echo "::error::Required Socket Firewall smoke ($edition) did not succeed (result: $required). This PR changes Python dependencies or the firewall setup and must pass the Socket Firewall check before merge."
               fail=1
             fi
           else
-            echo "No Python dependency changes -- Socket Firewall smoke not required."
+            echo "No Python dependency or firewall setup changes -- Socket Firewall smoke not required."
           fi
 
           if [ "$fail" -eq 0 ]; then
