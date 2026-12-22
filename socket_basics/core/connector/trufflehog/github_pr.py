@@ -8,6 +8,11 @@ from typing import Dict, Any, List
 from socket_basics.core.notification import github_pr_helpers as helpers
 
 
+def _escape_table_pipes(cell: str) -> str:
+    # GFM splits table cells on "|" even inside code spans unless escaped.
+    return cell.replace('|', '\\|')
+
+
 def format_notifications(mapping: Dict[str, Any], config=None) -> List[Dict[str, Any]]:
     """Format for GitHub PR comments - detailed with markdown formatting."""
     # Get feature flags from config (using shared helper)
@@ -55,8 +60,8 @@ def format_notifications(mapping: Dict[str, Any], config=None) -> List[Dict[str,
                     f"**{detector}**",
                     f"{emoji} *{severity.upper()}*",
                     status,
-                    file_display,
-                    f"`{redacted}`" if redacted else '-'
+                    _escape_table_pipes(file_display),
+                    _escape_table_pipes(helpers.format_inline_code(redacted)) if redacted else '-'
                 ]
             ))
     

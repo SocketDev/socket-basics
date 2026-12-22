@@ -204,9 +204,10 @@ def format_notifications(components_list: List[Dict[str, Any]], config=None) -> 
                             if match:
                                 lang = helpers.detect_language_from_filename(match.group(1))
 
-                        content_lines.append(f"```{lang}")
+                        fence = helpers.code_fence_for(trace_str)
+                        content_lines.append(f"{fence}{lang}")
                         content_lines.append(trace_str)
-                        content_lines.append("```")
+                        content_lines.append(fence)
                     content_lines.append("")
             
             # Unknown reachability findings

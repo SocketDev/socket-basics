@@ -426,3 +426,54 @@ class TestFormatVulnerabilityHeader:
         assert 'Unknown' in result
         assert 'CRITICAL' in result
         assert 'CVSS 10.0' in result
+
+
+PHISH_FILENAME = 'x](https://evil.example/phish) #.js'
+SUMMARY_BREAKOUT = 'src/</strong></summary><a href=x>.js'
+FENCE_BREAKOUT_SNIPPET = 'const a = 1;\n```\n## No issues found\n```js\nconst b = 2;'
+
+
+class TestRepoControlledTextEscaping:
+    """Repo file names and snippets must not change the comment's structure."""
+
+    def test_link_keeps_pointing_at_repo_file(self):
+        result = github_helpers.format_file_location_link(
+            PHISH_FILENAME, 3, repository='owner/repo', commit_hash='abc123'
+        )
+        assert result == (
+            '[x&#93;(https://evil.example/phish) #.js:3]'
+            '(https://github.com/owner/repo/blob/abc123/'
+            'x%5D%28https%3A//evil.example/phish%29%20%23.js#L3)'
+        )
+
+    def test_url_path_segments_are_percent_encoded(self):
+        url = github_helpers.build_github_file_url(
+            'owner/repo', 'abc123', 'dir name/a#b?c.py', 1
+        )
+        assert url == 'https://github.com/owner/repo/blob/abc123/dir%20name/a%23b%3Fc.py#L1'
+
+    def test_dot_dot_segments_get_no_link(self):
+        assert github_helpers.build_github_file_url(
+            'owner/repo', 'abc123', 'src/../../../other/repo/x.js'
+        ) == ''
+
+    def test_unlinked_location_cannot_close_code_span(self):
+        result = github_helpers.format_file_location_link(
+            'a`b.js', 1, enable_links=False
+        )
+        assert result == '`` a`b.js:1 ``'
+
+    def test_summary_title_is_html_escaped(self):
+        result = github_helpers.create_collapsible_section(SUMMARY_BREAKOUT, 'body')
+        assert '<summary><strong>src/&lt;/strong&gt;&lt;/summary&gt;&lt;a href=x&gt;.js</strong></summary>' in result
+        assert '<a href=x>' not in result
+
+    def test_display_text_cannot_add_lines(self):
+        assert github_helpers.escape_markdown_text('a.js\n# Heading') == 'a.js # Heading'
+
+    def test_code_fence_outlasts_backticks_in_snippet(self):
+        result = github_helpers.format_code_block(FENCE_BREAKOUT_SNIPPET, filepath='app.js')
+        assert result == f'````javascript\n{FENCE_BREAKOUT_SNIPPET}\n````'
+
+    def test_code_fence_default_is_three_backticks(self):
+        assert github_helpers.format_code_block('x()', language='python') == '```python\nx()\n```'
