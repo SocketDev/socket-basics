@@ -14,7 +14,8 @@ format-check:
 	uv run --locked --extra dev ruff format --check
 
 hooks:
-	uv run --locked --extra dev pre-commit install
+	uv tool install pre-commit
+	"$$(uv tool dir --bin)/pre-commit" install --allow-missing-config
 
 test:
 	uv run --locked --extra dev pytest tests/
