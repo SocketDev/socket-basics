@@ -16,8 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the list or set `all_rules_enabled: 'true'` to run every rule. Unknown-only
   lists produce a warning and fall back to all rules for that language.
 - OpenGrep 2.2.0 replaces 1.33.1. Review scan baselines and custom uses of its
-  CLI because matching and dataflow output can change. This upgrade does not
-  enable cross-file taint analysis in Socket Basics.
+  CLI because matching and dataflow output can change. The new engine lays
+  the groundwork for future cross-file taint analysis, which Socket Basics
+  does not yet support.
 - Remove `--ignore-unresolved`, `--exclude-configs`, `--include-configs`, and
   `--verbose` from Tier 1 `socket_additional_params`; these options are rejected.
 - The heavy image's `socketcli` uses exit codes `2` for invalid configuration
