@@ -77,9 +77,9 @@ jobs:
           test -n "$version"
           install -d "$RUNNER_TEMP/opengrep"
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/opengrep/opengrep" \
-            "https://github.com/opengrep/opengrep/releases/download/${version}/opengrep_manylinux_x86"
+            "https://github.com/opengrep/opengrep/releases/download/${version}/opengrep_linux_x86"
           # Update this SHA-256 with OPENGREP_VERSION in the Dockerfile.
-          echo "46e8133cc490f9f50518061590ce2f6be5a08afaeda034471c0ceda4b3899808  $RUNNER_TEMP/opengrep/opengrep" | sha256sum --check
+          echo "c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74  $RUNNER_TEMP/opengrep/opengrep" | sha256sum --check
           chmod +x "$RUNNER_TEMP/opengrep/opengrep"
           echo "$RUNNER_TEMP/opengrep" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/opengrep/opengrep" --version

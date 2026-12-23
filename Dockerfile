@@ -11,9 +11,9 @@
 #
 # 2. Tools installed by a script or package manager have no FROM line for
 #    Dependabot to read, so they keep an ARG pin and are bumped by hand. These
-#    stay overridable: docker build --build-arg OPENGREP_VERSION=v1.33.1 .
-ARG OPENGREP_VERSION=v1.33.1
-ARG SOCKET_NPM_CLI_VERSION=1.19.0
+#    stay overridable: docker build --build-arg OPENGREP_VERSION=v2.2.0 .
+ARG OPENGREP_VERSION=v2.2.0
+ARG SOCKET_NPM_CLI_VERSION=1.26.0
 #
 # 3. Socket-built Trivy, rebuilt from unmodified upstream source and published
 #    by Socket's own release pipeline. Deliberately kept out of Dependabot's
@@ -30,7 +30,7 @@ ARG TRIVY_IMAGE=ghcr.io/socketdev/trivy:0.76.1@sha256:883da3593a60e311b2ed87c3a5
 FROM ${TRIVY_IMAGE} AS trivy
 
 # ─── Stage: trufflehog ────────────────────────────────────────────────────────
-FROM trufflesecurity/trufflehog:3.100.1 AS trufflehog
+FROM trufflesecurity/trufflehog:3.101.0 AS trufflehog
 
 # ─── Stage: uv ────────────────────────────────────────────────────────────────
 # Named stage required — COPY --from does not support ARG variable expansion.
@@ -73,10 +73,10 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # vendors certifi 2026.10.19. Upgrade it against the system store fixed above.
 RUN python -m pip install --no-cache-dir --cert /etc/ssl/certs/ca-certificates.crt --upgrade "pip>=26.2.2" \
     && python -c 'import sys, pip; sys.exit(tuple(map(int, pip.__version__.split(".")[:3])) < (26, 2, 2))'
-# Node rejects the compromised eMudhra intermediates from 24.22.1.
+# Require the patched Node 24 release line, including December security fixes.
 RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
     && apt-get install -y nodejs \
-    && node -e 'const [a,b,c]=process.versions.node.split(".").map(Number); process.exit(a>24||(a===24&&(b>22||(b===22&&c>=1)))?0:1)'
+    && node -e 'const [major,minor]=process.versions.node.split(".").map(Number); process.exit(major===24&&minor>=24?0:1)'
 ARG SOCKET_NPM_CLI_VERSION
 RUN --mount=type=cache,target=/root/.npm \
     npm install -g "socket@${SOCKET_NPM_CLI_VERSION}"
@@ -104,7 +104,7 @@ ARG OPENGREP_VERSION
 # Mirrors the trufflehog FROM tag above. A literal FROM tag cannot be read back
 # into an ARG, so this is the one pin stated twice;
 # tests/test_dockerfile_pins.py fails if the two ever disagree.
-ARG TRUFFLEHOG_VERSION=3.100.1
+ARG TRUFFLEHOG_VERSION=3.101.0
 ARG SOCKET_NPM_CLI_VERSION
 LABEL org.opencontainers.image.title="Socket Basics" \
       org.opencontainers.image.source="https://github.com/SocketDev/socket-basics" \

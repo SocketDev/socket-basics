@@ -114,6 +114,27 @@ def test_allowlist_limits_findings_to_enabled_rules(tmp_path, monkeypatch):
     assert reported == {"js-code-injection-eval", "js-weak-hash-md5"}
 
 
+def test_async_handler_rule_keeps_async_errors_and_skips_sync_handlers(tmp_path, monkeypatch):
+    files = {
+        "sync.js": 'app.get("/sync", (req, res) => { res.send("ok"); });',
+        "async.js": 'app.get("/async", async (req, res) => { await work(); res.send("ok"); });',
+        "handled.js": (
+            'app.get("/handled", async (req, res) => {'
+            ' try { await work(); res.send("ok"); } catch (error) { res.status(500).send("failed"); }'
+            " });"
+        ),
+    }
+    reported = _run_scan(
+        tmp_path,
+        monkeypatch,
+        files,
+        javascript_enabled_rules="js-express-async-no-error-handler",
+    )
+    assert {(path, rule) for path, rule, _ in reported} == {
+        ("async.js", "js-express-async-no-error-handler")
+    }
+
+
 def test_all_rules_enabled_overrides_the_allowlist(tmp_path, monkeypatch):
     reported = _scan(
         tmp_path,
