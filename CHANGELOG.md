@@ -10,89 +10,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [3.6.0] - 2026-12-15
 
-Minor rather than patch: the bundled CLIs change accepted options, dynamic
-SBOM defaults, and blocking behavior. Review the upgrade notes before updating.
-
 ### Upgrade notes
-- **`<language>_enabled_rules` now takes effect.** An explicit allowlist
-  narrows the scan for that language. Clear the list at its source or set
-  `all_rules_enabled: 'true'` to run every rule. If every listed ID is unknown,
-  the scanner logs a warning and runs every rule for the language.
-- **Socket Tier 1 rejects four options in `socket_additional_params` that it
-  used to ignore.** Socket npm CLI 1.19.0 and later make `socket scan reach`
-  fail on `--ignore-unresolved`, `--exclude-configs`, `--include-configs` and
-  `--verbose`, because each could swallow the scan target. Remove them from
-  `socket_additional_params`, or Tier 1 fails.
-- **The heavy image's Socket Python CLI changes its exit codes and blocks on
-  more findings.** It moves from 2.12.0 to 2.16.8. Check any pipeline step that
-  runs `socketcli` from the heavy image and matches on an exit code or uses
-  `--strict-blocking`; see the CLI's
+
+- Explicit `<language>_enabled_rules` allowlists now limit SAST results. Clear
+  the list or set `all_rules_enabled: 'true'` to run every rule. Unknown-only
+  lists produce a warning and fall back to all rules for that language.
+- Remove `--ignore-unresolved`, `--exclude-configs`, `--include-configs`, and
+  `--verbose` from Tier 1 `socket_additional_params`; these options are rejected.
+- The heavy image's `socketcli` uses exit codes `2` for invalid configuration
+  and `130` for Ctrl+C; infrastructure failures default to `3`. `--strict-blocking`
+  includes existing blocking findings and distinct advisories; without `--scm`,
+  it also needs `full-scans:list` and `repo:list` token scopes. Preview with
+  `--strict-blocking --disable-blocking` and review the CLI's
   [upgrade guidance](https://github.com/SocketDev/socket-python-cli#upgrading-from-212-or-earlier).
-  Socket Basics does not run `socketcli` itself, so its own exit codes are
-  unchanged.
-  - 2.13.0 exits `2` for invalid flags (was `1`), `130` for Ctrl+C (was `2`),
-    and applies `--disable-blocking` and `--exit-code-on-api-error` to missing
-    tokens and other setup failures.
-  - 2.14.0 makes `--strict-blocking` fail on every blocking finding on the
-    branch, including existing ones, each advisory on a package, and code-only
-    or reopened pull requests, so a pipeline that passed on 2.13 can start to
-    fail. To preview, run once with `--strict-blocking --disable-blocking`.
-    Without `--scm`, `--strict-blocking` also needs the `full-scans:list` and
-    `repo:list` token scopes.
-  - 2.14.0 exits `3` when a scan comparison has missing or invalid package
-    lists.
-- **Dynamic SBOM scans include build tooling by default.** Socket npm CLI
-  1.22.0 and later include build plugins, sbt meta-builds, MSBuild SDKs and .NET
-  local tools as development dependencies. Use
-  `--dynamic-sbom-inference-skip-tooling` in `socket_additional_params` or
-  `skipTooling` in `socket.json` to leave them out. The removed
-  `--dynamic-sbom-inference-include-tooling` flag fails; migrate stored
-  `includeTooling: false` settings with `socket manifest setup`.
-  Build-tool runs also have a timeout of 10 minutes per build root, or 20
-  minutes when reachability compiles it. Adjust it with
-  `--dynamic-sbom-inference-build-timeout`, or use `0` to disable the timeout.
-- **The heavy image's `socketcli` honors the organization's ignore policy.**
-  On organizations using Socket Policies, `@SocketSecurity ignore` and
-  `@SocketSecurity ignore-all` comments only suppress alerts the policy allows.
-  An alert kept at Block still fails the CLI run; rerun GitLab merge request pipelines to
-  refresh commit statuses after an ignore.
+  Basics' own exit codes are unchanged.
+- Dynamic SBOM scans include build tooling as development dependencies. Opt out
+  with `--dynamic-sbom-inference-skip-tooling` or `skipTooling` in `socket.json`.
+  Replace the removed `--dynamic-sbom-inference-include-tooling` flag; migrate
+  stored `includeTooling: false` settings with `socket manifest setup`. Build
+  timeouts default to 10 minutes per root, or 20 during reachability compilation;
+  adjust `--dynamic-sbom-inference-build-timeout`, using `0` to disable it.
+- On organizations using Socket Policies, the heavy image's `socketcli` applies
+  the ignore policy: comments cannot suppress alerts the policy keeps at Block. Rerun GitLab
+  merge request pipelines to refresh commit statuses after an ignore.
 
 ### Added
-- Socket Tier 1, and `socketcli` in the heavy image, can download the Coana
-  reachability engine on networks that cannot reach `storage.googleapis.com`:
-  set `SOCKET_COANA_MIRROR_URL` to an https mirror of Socket's download bucket,
-  such as an Artifactory remote repository. See
-  [Network access for Tier 1](docs/parameters.md#network-access-for-tier-1).
+
+- Coana downloads support `SOCKET_COANA_MIRROR_URL` for restricted networks in
+  Tier 1 and the heavy image's `socketcli`. See
+  [network access for Tier 1](docs/parameters.md#network-access-for-tier-1).
 
 ### Changed
-- The app-tests image updates Go from 1.27.3 to 1.27.4. (#148)
-- The images ship Node.js 24 (LTS, supported until April 2028) instead of
-  Node.js 22.
-- Bundled tools: Socket npm CLI 1.15.0 -> 1.23.0, Socket Python CLI 2.12.0 ->
-  2.16.8; TruffleHog 3.99.8 -> 3.100.1 in the socket-basics and heavy images
-  (#142).
-- Socket Tier 1 runs Coana 15.16.0 instead of 15.15.0, pinned by Socket npm
-  CLI 1.23.0. The heavy image's Python CLI 2.16.8 pins Coana 15.16.2.
-- Socket Python SDK (`socketdev`) 3.6.2 -> 3.7.0, which Socket Python CLI
-  2.16.8 pins exactly. It keeps each advisory on a package as its own alert
-  instead of merging advisories of the same severity into one, and exposes
-  `SocketAlert.actionAfterPullRequestIgnore` for the policy outcome after a PR
-  ignore. Source installs now require `socketdev>=3.7.0`.
 
-### Security
-- CI verifies the downloaded OpenGrep binary's SHA-256 checksum, passes only
-  the required Docker Hub secrets to the publish workflow, and reuses Docker
-  layers only within the same job. (#149)
+- Images use Node.js 24 instead of 22. Bundled tools update to Socket npm CLI
+  1.23.0, Socket Python CLI 2.16.8, and TruffleHog 3.100.1; the app-tests image
+  uses Go 1.27.4.
+- Tier 1 pins Coana 15.16.0; the heavy image's Python CLI pins 15.16.2.
+- Socket Python SDK updates to 3.7.0, preserving distinct advisories and exposing
+  ignore-policy outcomes. Source installs require `socketdev>=3.7.0`.
 
 ### Fixed
-- SAST applies explicit rule allowlists and keeps finding fingerprints stable
-  when the installed rules directory is read-only. C and C++ have independent
-  allowlists. C# and .NET refer to the same analyzer and combine their lists.
-- The Action and CLI default to empty rule allowlists. An empty list runs every
-  bundled rule for the enabled language.
-- All-languages scans skip Erlang and Objective-C rule files because OpenGrep
-  cannot load them.
-- Temporary custom and filtered SAST rule files are removed after each scan.
+
+- SAST honors string-valued boolean flags and rule allowlists, including
+  independent C/C++ lists and combined C#/.NET lists. Empty lists run every rule.
+- Filtered SAST scans preserve finding fingerprints with read-only rule
+  directories. Temporary custom and filtered rule files are removed after scans.
+- All-languages scans skip Erlang and Objective-C rules unsupported by OpenGrep.
+
+### Security
+
+- CI verifies OpenGrep download checksums, limits Docker publishing secrets,
+  and keeps build-cache reuse within each job.
 
 ## [3.5.0] - 2026-11-13
 
