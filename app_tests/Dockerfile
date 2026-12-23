@@ -6,11 +6,11 @@
 #
 # Tools installed by a script or package manager have no FROM line, so they keep
 # an ARG pin and are bumped by hand. Overridable at build time, e.g.:
-#   docker build --build-arg OPENGREP_VERSION=v1.33.1 -f app_tests/Dockerfile app_tests
+#   docker build --build-arg OPENGREP_VERSION=v2.2.0 -f app_tests/Dockerfile app_tests
 ARG GOSEC_VERSION=v2.30.0
-ARG OPENGREP_VERSION=v1.33.1
-ARG SOCKET_NPM_CLI_VERSION=1.23.0
-ARG SOCKET_PYTHON_CLI_VERSION=2.16.8
+ARG OPENGREP_VERSION=v2.2.0
+ARG SOCKET_NPM_CLI_VERSION=1.26.0
+ARG SOCKET_PYTHON_CLI_VERSION=2.16.11
 #
 # Socket-built Trivy, pinned by digest and deliberately kept out of Dependabot's
 # reach; updated by Socket's trivy-dist release process. See the root
@@ -21,7 +21,7 @@ ARG TRIVY_IMAGE=ghcr.io/socketdev/trivy:0.76.1@sha256:883da3593a60e311b2ed87c3a5
 FROM ${TRIVY_IMAGE} AS trivy
 
 # ─── Stage: trufflehog ────────────────────────────────────────────────────────
-FROM trufflesecurity/trufflehog:3.100.1 AS trufflehog
+FROM trufflesecurity/trufflehog:3.101.0 AS trufflehog
 
 # ─── Stage: golang ────────────────────────────────────────────────────────────
 FROM golang:1.27.4 AS golang
@@ -29,7 +29,7 @@ FROM golang:1.27.4 AS golang
 # ─── Stage: node ──────────────────────────────────────────────────────────────
 # Node comes from a named stage, not the nodesource install script, so its
 # version is a FROM tag that Dependabot and the pin checkers can read.
-FROM node:24-slim AS node
+FROM node:24.24.0-slim AS node
 
 # ─── Stage: uv ────────────────────────────────────────────────────────────────
 # Named stage required — COPY --from does not support ARG variable expansion.

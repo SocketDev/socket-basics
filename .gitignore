@@ -14,6 +14,7 @@ __pycache__/
 *.py[cod]
 *$py.class
 .python-version
+!/.python-version
 
 # Virtual environments
 venv/
@@ -86,6 +87,7 @@ logs/
 # Markdown: ignore all except documentation
 *.md
 !README.md
+!/CONTRIBUTING.md
 !CHANGELOG.md
 !docs/*.md
 !tests/README.md

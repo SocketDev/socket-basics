@@ -25,9 +25,7 @@ REQUIRE_OPENGREP_ENV = "SOCKET_BASICS_REQUIRE_OPENGREP"
 
 _HAVE_OPENGREP = shutil.which("opengrep") is not None
 if not _HAVE_OPENGREP and os.environ.get(REQUIRE_OPENGREP_ENV):
-    pytest.fail(
-        f"{REQUIRE_OPENGREP_ENV} is set but opengrep is not on PATH", pytrace=False
-    )
+    pytest.fail(f"{REQUIRE_OPENGREP_ENV} is set but opengrep is not on PATH", pytrace=False)
 
 pytestmark = pytest.mark.skipif(
     not _HAVE_OPENGREP,
@@ -48,7 +46,9 @@ debugger;
 _real_run = subprocess.run
 
 
-def _run_scan(tmp_path: Path, monkeypatch, files: dict[str, str], **overrides) -> set[tuple[str, str, str]]:
+def _run_scan(
+    tmp_path: Path, monkeypatch, files: dict[str, str], **overrides
+) -> set[tuple[str, str, str]]:
     workspace = tmp_path / "workspace"
     workspace.mkdir(exist_ok=True)
     for name, content in files.items():
@@ -60,12 +60,12 @@ def _run_scan(tmp_path: Path, monkeypatch, files: dict[str, str], **overrides) -
         result = _real_run(cmd, **kwargs)
         out_file = Path(cmd[cmd.index("--output") + 1])
         for r in json.loads(out_file.read_text() or "{}").get("results", []):
-            reported.add((Path(r["path"]).name, r["check_id"].rsplit(".", 1)[-1], r["extra"]["fingerprint"]))
+            reported.add(
+                (Path(r["path"]).name, r["check_id"].rsplit(".", 1)[-1], r["extra"]["fingerprint"])
+            )
         return result
 
-    monkeypatch.setattr(
-        "socket_basics.core.connector.opengrep.subprocess.run", _run_and_record
-    )
+    monkeypatch.setattr("socket_basics.core.connector.opengrep.subprocess.run", _run_and_record)
 
     config = Config(
         {
@@ -88,7 +88,9 @@ def _run_scan(tmp_path: Path, monkeypatch, files: dict[str, str], **overrides) -
 def _scan_findings(tmp_path: Path, monkeypatch, **overrides) -> set[tuple[str, str]]:
     return {
         (rule, fingerprint)
-        for _, rule, fingerprint in _run_scan(tmp_path, monkeypatch, {"app.js": APP_JS}, **overrides)
+        for _, rule, fingerprint in _run_scan(
+            tmp_path, monkeypatch, {"app.js": APP_JS}, **overrides
+        )
     }
 
 
@@ -112,6 +114,27 @@ def test_allowlist_limits_findings_to_enabled_rules(tmp_path, monkeypatch):
     assert reported == {"js-code-injection-eval", "js-weak-hash-md5"}
 
 
+def test_async_handler_rule_keeps_async_errors_and_skips_sync_handlers(tmp_path, monkeypatch):
+    files = {
+        "sync.js": 'app.get("/sync", (req, res) => { res.send("ok"); });',
+        "async.js": 'app.get("/async", async (req, res) => { await work(); res.send("ok"); });',
+        "handled.js": (
+            'app.get("/handled", async (req, res) => {'
+            ' try { await work(); res.send("ok"); } catch (error) { res.status(500).send("failed"); }'
+            " });"
+        ),
+    }
+    reported = _run_scan(
+        tmp_path,
+        monkeypatch,
+        files,
+        javascript_enabled_rules="js-express-async-no-error-handler",
+    )
+    assert {(path, rule) for path, rule, _ in reported} == {
+        ("async.js", "js-express-async-no-error-handler")
+    }
+
+
 def test_all_rules_enabled_overrides_the_allowlist(tmp_path, monkeypatch):
     reported = _scan(
         tmp_path,
@@ -128,7 +151,9 @@ def test_filtered_findings_keep_their_unfiltered_fingerprints(tmp_path, monkeypa
     if read_only:
         rules_dir = tmp_path / "installed rules"
         rules_dir.mkdir()
-        bundled_file = Path(__file__).resolve().parents[1] / "socket_basics/rules/javascript_typescript.yml"
+        bundled_file = (
+            Path(__file__).resolve().parents[1] / "socket_basics/rules/javascript_typescript.yml"
+        )
         shutil.copyfile(bundled_file, rules_dir / bundled_file.name)
         rules_dir.chmod(0o555)
         options["opengrep_rules_dir"] = str(rules_dir)
@@ -149,7 +174,13 @@ def test_c_and_cpp_allowlists_apply_to_their_own_files(tmp_path, monkeypatch):
     rules_dir = tmp_path / "rules"
     rules_dir.mkdir()
     rules = [
-        {"id": rule, "languages": ["c", "cpp"], "pattern": f"{rule}()", "message": rule, "severity": "INFO"}
+        {
+            "id": rule,
+            "languages": ["c", "cpp"],
+            "pattern": f"{rule}()",
+            "message": rule,
+            "severity": "INFO",
+        }
         for rule in ("first", "second")
     ]
     (rules_dir / "c_cpp.yml").write_text(json.dumps({"rules": rules}), encoding="utf-8")

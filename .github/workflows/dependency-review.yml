@@ -109,9 +109,7 @@ jobs:
             echo "python_deps_changed=$(has_file '^(pyproject\.toml|uv\.lock)$')"
             echo "app_tests_docker_changed=$(has_file '^app_tests/Dockerfile$')"
             echo "workflow_or_action_changed=$(has_file '^\.github/workflows/|^\.github/actions/|^action\.yml$|^\.github/dependabot\.yml$')"
-            # Changes to the firewall setup itself run the sfw smoke jobs, so an
-            # action bump is tested on its own PR rather than on the next
-            # dependency PR.
+            # Exercise firewall setup changes even when dependencies are unchanged.
             echo "sfw_setup_changed=$(has_file '^\.github/actions/setup-sfw/|^\.github/workflows/dependency-review\.yml$')"
           } >> "$GITHUB_OUTPUT"
 

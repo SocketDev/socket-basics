@@ -8,13 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [3.6.0] - 2026-12-15
+## [3.6.0] - 2026-12-23
 
 ### Upgrade notes
 
 - Explicit `<language>_enabled_rules` allowlists now limit SAST results. Clear
   the list or set `all_rules_enabled: 'true'` to run every rule. Unknown-only
   lists produce a warning and fall back to all rules for that language.
+- OpenGrep 2.2.0 replaces 1.33.1. Review scan baselines and custom uses of its
+  CLI because matching and dataflow output can change. This upgrade does not
+  enable cross-file taint analysis in Socket Basics.
 - Remove `--ignore-unresolved`, `--exclude-configs`, `--include-configs`, and
   `--verbose` from Tier 1 `socket_additional_params`; these options are rejected.
 - The heavy image's `socketcli` uses exit codes `2` for invalid configuration
@@ -31,23 +34,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   timeouts default to 10 minutes per root, or 20 during reachability compilation;
   adjust `--dynamic-sbom-inference-build-timeout`, using `0` to disable it.
 - On organizations using Socket Policies, the heavy image's `socketcli` applies
-  the ignore policy: comments cannot suppress alerts the policy keeps at Block. Rerun GitLab
-  merge request pipelines to refresh commit statuses after an ignore.
+  the ignore policy: comments cannot suppress alerts the policy keeps at Block.
+  Rerun GitLab merge request pipelines to refresh commit statuses after an ignore.
+  Standalone CLI scans of tracked branches can update branch heads; use
+  `--no-default-branch` to opt out. Basics' own upload behavior is unchanged.
 
 ### Added
 
 - Coana downloads support `SOCKET_COANA_MIRROR_URL` for restricted networks in
   Tier 1 and the heavy image's `socketcli`. See
   [network access for Tier 1](docs/parameters.md#network-access-for-tier-1).
+- API token guidance lists the least-privilege scopes, Tier 1 requirements,
+  and missing-scope behavior. See [API token scopes](docs/parameters.md#api-token-scopes).
 
 ### Changed
 
-- Images use Node.js 24 instead of 22. Bundled tools update to Socket npm CLI
-  1.23.0, Socket Python CLI 2.16.8, and TruffleHog 3.100.1; the app-tests image
-  uses Go 1.27.4.
-- Tier 1 pins Coana 15.16.0; the heavy image's Python CLI pins 15.16.2.
-- Socket Python SDK updates to 3.7.0, preserving distinct advisories and exposing
-  ignore-policy outcomes. Source installs require `socketdev>=3.7.0`.
+- Bundled scanners and clients: OpenGrep 1.33.1 -> 2.2.0, TruffleHog
+  3.99.8 -> 3.101.0, Socket npm CLI 1.15.0 -> 1.26.0, and Socket Python CLI
+  2.12.0 -> 2.16.11 in the heavy and app-tests images. TruffleHog includes
+  updated detectors and verification, including new GitHub App token formats.
+- Images use the patched Node.js 24 release line instead of 22 and retain
+  Python 3.12. The app-tests image updates Go 1.27.3 -> 1.27.4.
+- Tier 1 pins Coana 15.16.7; the heavy image's Python CLI pins 15.16.8.
+- Socket Python SDK updates from 3.6.2 to 3.8.0, preserving distinct advisories
+  and exposing ignore-policy outcomes. Source installs require `socketdev>=3.8.0`.
+- Contributor checks use Ruff 0.17.7 for linting and formatting in CI,
+  Make targets, and pre-commit, replacing Black and Flake8. The contributor
+  guide covers worktree-safe hooks and retains Python 3.10 support.
 
 ### Fixed
 
@@ -56,11 +69,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Filtered SAST scans preserve finding fingerprints with read-only rule
   directories. Temporary custom and filtered rule files are removed after scans.
 - All-languages scans skip Erlang and Objective-C rules unsupported by OpenGrep.
+- OpenGrep distinguishes synchronous Express handlers from async handlers when
+  checking for missing async error handling.
+- The heavy image's Python CLI honors named workspaces during repository lookup,
+  bounds integration requests to 30 seconds, and preserves reports when Jira
+  requests fail.
 
 ### Security
 
-- CI verifies OpenGrep download checksums, limits Docker publishing secrets,
-  and keeps build-cache reuse within each job.
+- Require Node.js 24.24.0 or newer within the 24.x line, including the December
+  security fixes, in the standard and heavy images; app-tests pins 24.24.0.
+- CI verifies the OpenGrep 2.2.0 download checksum, limits Docker publishing
+  secrets, and keeps build-cache reuse within each job.
+- The bundled Socket CLIs improve credential redaction in diagnostic and
+  telemetry output. The Python SDK closes files it opens for report uploads.
 
 ## [3.5.0] - 2026-11-13
 
