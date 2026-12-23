@@ -2,6 +2,7 @@ import json
 import subprocess
 import tempfile
 import os
+from functools import cached_property
 from pathlib import Path
 from typing import Dict, List, Any
 
@@ -20,6 +21,19 @@ class TrivyScanner(BaseConnector):
 
     def __init__(self, config):
         super().__init__(config)
+
+    @cached_property
+    def disabled_rules(self) -> set[str]:
+        configured = self.config.get('trivy_disabled_rules') or ''
+        rule_ids = configured.split(',') if isinstance(configured, str) else configured
+        if not isinstance(rule_ids, (list, tuple)):
+            return set()
+        return {rule.strip().upper() for rule in rule_ids if isinstance(rule, str) and rule.strip()}
+
+    def _alert_action(self, severity: str, *finding_ids: str | None) -> Dict[str, str]:
+        if any(finding_id and finding_id.upper() in self.disabled_rules for finding_id in finding_ids):
+            return {'action': 'ignore', 'actionReason': 'disabled_rule'}
+        return {'action': self.config.get_action_for_severity(severity)}
 
     def is_enabled(self) -> bool:
         """Check if container scanning should be enabled.
@@ -214,7 +228,9 @@ class TrivyScanner(BaseConnector):
                     with open(temp_file.name, 'r') as f:
                         trivy_output = json.load(f)
 
-                    dockerfile_results = self._process_dockerfile_results(trivy_output, dockerfile)
+                    dockerfile_results = self._process_dockerfile_results(
+                        trivy_output, dockerfile, directory_target=dockerfile_path.is_dir()
+                    )
                     # dockerfile_results is a dict mapping id->component
                     if isinstance(dockerfile_results, dict):
                         results.update(dockerfile_results)
@@ -423,7 +439,9 @@ class TrivyScanner(BaseConnector):
             return raw_results
         return {}
 
-    def _process_dockerfile_results(self, trivy_output: Dict[str, Any], dockerfile: str) -> Dict[str, Any]:
+    def _process_dockerfile_results(
+        self, trivy_output: Dict[str, Any], dockerfile: str, *, directory_target: bool = False
+    ) -> Dict[str, Any]:
         """Convert Trivy Dockerfile results to Socket facts format"""
         results = trivy_output.get('Results', [])
 
@@ -474,15 +492,17 @@ class TrivyScanner(BaseConnector):
             "dependencies": [],
             "manifestFiles": [{"file": dockerfile}] if dockerfile else [],
             "alerts": [],
-            "qualifers": {
+            "qualifiers": {
                 "ecosystem": "dockerfile"
             }
         }
 
         for result in results:
+            target = result.get('Target')
+            file_path = (Path(dockerfile) / target).as_posix() if directory_target and target else dockerfile
             misconfigurations = result.get('Misconfigurations', [])
             for misconfig in misconfigurations:
-                alert = self._create_dockerfile_alert(misconfig, dockerfile)
+                alert = self._create_dockerfile_alert(misconfig, file_path)
                 if alert:
                     component["alerts"].append(alert)
 
@@ -729,14 +749,22 @@ class TrivyScanner(BaseConnector):
         }
 
         severity = severity_map.get(misconfig.get('Severity', 'LOW'), 'low')
-        rule_id = misconfig.get('ID', 'unknown')
+        rule_id = misconfig.get('ID') or 'unknown'
         try:
             if isinstance(rule_id, str) and rule_id.startswith('socket_basics.rules.'):
                 rule_id = rule_id.replace('socket_basics.rules.', '', 1)
         except Exception:
             pass
+        avd_id = misconfig.get('AVDID') or f"AVD-{rule_id.removeprefix('AVD-')}"
         title = misconfig.get('Title', 'Configuration issue')
         description = misconfig.get('Message', 'Dockerfile configuration issue detected')
+
+        metadata = misconfig.get('CauseMetadata') or {}
+        location = {'filePath': dockerfile}
+        for trivy_key, facts_key in (('StartLine', 'startLine'), ('EndLine', 'endLine')):
+            line = metadata.get(trivy_key)
+            if type(line) is int and line > 0:
+                location[facts_key] = line
 
         markdown_content = f"""## Dockerfile Configuration Issue: {rule_id}
 
@@ -769,10 +797,11 @@ Dockerfile misconfigurations can lead to:
             "category": "vulnerability",
             "subType": "dockerfile",
             "generatedBy": "trivy-dockerfile",
-            "action": self.config.get_action_for_severity(severity),
+            **self._alert_action(severity, rule_id, avd_id, avd_id.removeprefix('AVD-')),
             "props": {
                 "ruleId": rule_id,
                 "dockerfile": dockerfile,
+                **location,
                 "connector": "Trivy Dockerfile Scanning",
                 "scanType": "dockerfile",
                 "impact": severity,
@@ -880,7 +909,7 @@ Container vulnerabilities can lead to:
             "category": "vulnerability",
             "subType": "container-image",
             "generatedBy": "trivy-image",
-            "action": self.config.get_action_for_severity(severity),
+            **self._alert_action(severity, vuln_id),
             "props": {
                 "vulnerabilityId": vuln_id,
                 "packageName": pkg_name,
@@ -973,7 +1002,7 @@ Package vulnerabilities can lead to:
             "category": "vulnerability",
             "subType": f"trivy-vuln-{ecosystem}",
             "generatedBy": f"trivy-{ecosystem}",
-            "action": self.config.get_action_for_severity(severity),
+            **self._alert_action(severity, vuln_id),
             "props": {
                 "vulnerabilityId": vuln_id,
                 "packageName": pkg_name,
@@ -1037,7 +1066,7 @@ Package vulnerabilities can lead to:
         if not components:
             return 'unknown'
         
-        # Check first component for indicators
+        dockerfile_found = False
         for comp in components:
             subpath = comp.get('subPath', '')
             qualifiers = comp.get('qualifiers', {})
@@ -1049,14 +1078,13 @@ Package vulnerabilities can lead to:
             
             # Dockerfile scanning has ecosystem "dockerfile"
             if ecosystem == 'dockerfile':
-                return 'dockerfile'
+                dockerfile_found = True
             
             # Image scanning has subPath starting with "image:"
             if subpath and subpath.startswith('image:'):
                 return 'image'
         
-        # Default to image if we have components with qualifiers/ecosystem
-        return 'image'
+        return 'dockerfile' if dockerfile_found else 'image'
 
     def generate_notifications(self, components: List[Dict[str, Any]], item_name: str = "Unknown", 
                                scan_type: str = "image") -> Dict[str, List[Dict[str, str]]]:
@@ -1080,6 +1108,8 @@ Package vulnerabilities can lead to:
             filtered_alerts = []
 
             for alert in component.get('alerts', []):
+                if alert.get('actionReason') == 'disabled_rule':
+                    continue
                 # Filter by severity - only include alerts that match allowed severities
                 alert_severity = (alert.get('severity') or '').strip().lower()
                 if alert_severity and hasattr(self,

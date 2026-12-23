@@ -64,7 +64,7 @@ def _normalize_alert(a: Dict[str, Any], connector: Any | None = None, default_ge
                     'php_disabled_rules', 'ruby_disabled_rules', 'csharp_disabled_rules',
                     'dotnet_disabled_rules', 'c_disabled_rules', 'cpp_disabled_rules',
                     'swift_disabled_rules', 'rust_disabled_rules', 'elixir_disabled_rules',
-                    'erlang_disabled_rules', 'trivy_disabled_rules'
+                    'erlang_disabled_rules'
                 ]
                 for param in disabled_rule_params:
                     try:

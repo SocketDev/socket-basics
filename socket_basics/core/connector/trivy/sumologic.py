@@ -30,8 +30,7 @@ def format_notifications(mapping: Dict[str, Any], item_name: str = "Unknown", sc
                 message = str(alert.get('description', ''))
                 resolution = str(props.get('resolution', ''))
                 
-                rule_info = f"{rule_id}|{message}|{resolution}"
-                package_groups[rule_id][severity].add(rule_info)
+                package_groups[rule_id][severity].add((message, resolution))
                 
     else:  # image or vuln
         # Process package vulnerability components
@@ -59,17 +58,13 @@ def format_notifications(mapping: Dict[str, Any], item_name: str = "Unknown", sc
         # Dockerfile format: Rule ID | Severity | Message | Resolution
         for rule_id, severity_dict in package_groups.items():
             for severity in sorted(severity_dict.keys(), key=lambda s: severity_order.get(s, 4)):
-                rule_infos = list(severity_dict[severity])
-                for rule_info in rule_infos:
-                    parts = rule_info.split('|', 2)
-                    if len(parts) >= 3:
-                        _, message, resolution = parts
-                        # Key-value format for SumoLogic
-                        rows.append((
-                            severity_order.get(severity, 4),
-                            [f"rule_id={rule_id}", f"severity={severity}", f"message={message}", 
-                             f"resolution={resolution}", "scanner=trivy", "type=dockerfile"]
-                        ))
+                for message, resolution in severity_dict[severity]:
+                    # Key-value format for SumoLogic
+                    rows.append((
+                        severity_order.get(severity, 4),
+                        [f"rule_id={rule_id}", f"severity={severity}", f"message={message}",
+                         f"resolution={resolution}", "scanner=trivy", "type=dockerfile"]
+                    ))
         
         # Sort by severity and extract rows
         rows.sort(key=lambda x: x[0])

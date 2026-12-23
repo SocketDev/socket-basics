@@ -67,6 +67,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   cannot load them.
 - Temporary custom and filtered SAST rule files are removed after each scan.
 
+### Fixed
+- Trivy Dockerfile findings retain their file and line range in facts and PR
+  comments. Each occurrence gets its own PR row.
+- `trivy_disabled_rules` suppresses matching Dockerfile rules and vulnerability
+  IDs in notifications and CI gating. Facts retain the findings as ignored.
+
 ## [3.5.0] - 2026-11-13
 
 Minor rather than patch: Socket Tier 1 parses `socket_additional_params`

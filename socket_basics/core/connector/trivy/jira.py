@@ -37,8 +37,7 @@ def format_notifications(mapping: Dict[str, Any], item_name: str = "Unknown", sc
                     code_snippet = str(detailed_report.get('content', ''))
                 
                 # Store complete rule info including code snippet
-                rule_info = f"{rule_id}|{message}|{resolution}|{code_snippet}"
-                package_groups[rule_id][severity].add(rule_info)
+                package_groups[rule_id][severity].add((message, resolution, code_snippet))
                 
     elif scan_type == 'image':
         # Process container image vulnerability components
@@ -84,51 +83,43 @@ def format_notifications(mapping: Dict[str, Any], item_name: str = "Unknown", sc
         # Dockerfile format: Rule ID | Severity | Message | Resolution
         for rule_id, severity_dict in package_groups.items():
             for severity in sorted(severity_dict.keys(), key=lambda s: severity_order.get(s, 4)):
-                rule_infos = list(severity_dict[severity])
-                for rule_info in rule_infos:
-                    parts = rule_info.split('|', 3)
-                    if len(parts) >= 3:
-                        # parts[0] = rule_id, parts[1] = message, parts[2] = resolution, parts[3] = code_snippet
-                        message = parts[1]
-                        resolution = parts[2]
-                        code_snippet = parts[3] if len(parts) > 3 else ""
-                        
-                        # Extract code snippets for ADF format
-                        code_content = None
-                        if code_snippet and code_snippet.strip():
-                            # Extract actual code from markdown if present
-                            if '```' in code_snippet:
-                                import re
-                                code_matches = re.findall(r'```[\w]*\n?(.*?)\n?```', code_snippet, re.DOTALL)
-                                if code_matches:
-                                    actual_code = code_matches[0].strip()
-                                    # Create ADF code block for Dockerfile
-                                    code_content = {
-                                        "type": "codeBlock",
-                                        "attrs": {"language": "dockerfile"},
-                                        "content": [{"type": "text", "text": actual_code}]
-                                    }
-                        
-                        # Map severity to Jira priority
-                        severity_lower = severity.lower()
-                        jira_priority = {
-                            'critical': 'Highest',
-                            'high': 'High',
-                            'medium': 'Medium', 
-                            'low': 'Low'
-                        }.get(severity_lower, 'Medium')
-                        
-                        # Create message content with optional code block
-                        message_content = [{"type": "paragraph", "content": [{"type": "text", "text": message}]}]
-                        if code_content:
-                            message_content.append(code_content)
-                        
-                        rows.append([
-                            {"type": "paragraph", "content": [{"type": "text", "text": rule_id}]},
-                            {"type": "paragraph", "content": [{"type": "text", "text": jira_priority}]},
-                            {"type": "div", "content": message_content},
-                            {"type": "paragraph", "content": [{"type": "text", "text": resolution}]}
-                        ])
+                for message, resolution, code_snippet in severity_dict[severity]:
+                    # Extract code snippets for ADF format
+                    code_content = None
+                    if code_snippet and code_snippet.strip():
+                        # Extract actual code from markdown if present
+                        if '```' in code_snippet:
+                            import re
+                            code_matches = re.findall(r'```[\w]*\n?(.*?)\n?```', code_snippet, re.DOTALL)
+                            if code_matches:
+                                actual_code = code_matches[0].strip()
+                                # Create ADF code block for Dockerfile
+                                code_content = {
+                                    "type": "codeBlock",
+                                    "attrs": {"language": "dockerfile"},
+                                    "content": [{"type": "text", "text": actual_code}]
+                                }
+
+                    # Map severity to Jira priority
+                    severity_lower = severity.lower()
+                    jira_priority = {
+                        'critical': 'Highest',
+                        'high': 'High',
+                        'medium': 'Medium',
+                        'low': 'Low'
+                    }.get(severity_lower, 'Medium')
+
+                    # Create message content with optional code block
+                    message_content = [{"type": "paragraph", "content": [{"type": "text", "text": message}]}]
+                    if code_content:
+                        message_content.append(code_content)
+
+                    rows.append([
+                        {"type": "paragraph", "content": [{"type": "text", "text": rule_id}]},
+                        {"type": "paragraph", "content": [{"type": "text", "text": jira_priority}]},
+                        {"type": "div", "content": message_content},
+                        {"type": "paragraph", "content": [{"type": "text", "text": resolution}]}
+                    ])
         
         headers = ['Rule ID', 'Priority', 'Message', 'Resolution']
         
