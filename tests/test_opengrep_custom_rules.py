@@ -24,7 +24,7 @@ def _write_custom_rules_file(path: Path, rule_ids: list[str]) -> None:
                 f"  - id: {rid}",
                 "    pattern: eval(...)",
                 "    languages: [javascript, typescript]",
-                f'    message: Rule {rid}',
+                f"    message: Rule {rid}",
                 "    severity: ERROR",
             ]
         )
@@ -36,7 +36,8 @@ def _mock_subprocess_run(monkeypatch, captured_cmd: list[str], configs: dict | N
     """Record the command. When ``configs`` is given, also record the rule IDs
     in each ``--config`` file, keyed by path, while the files still exist."""
 
-    def _runner(cmd, capture_output, text):
+    def _runner(cmd, capture_output, text, check):
+        assert check is False
         captured_cmd.extend(cmd)
         if configs is not None:
             for i, arg in enumerate(cmd):
@@ -242,7 +243,9 @@ def test_custom_rules_apply_allowlist_when_custom_ids_match(tmp_path, monkeypatc
     assert rule_id.endswith(".org.no-eval")
 
 
-def _bundled_js_scanner(tmp_path, rule_ids: list[str], enabled: str) -> tuple[OpenGrepScanner, Path]:
+def _bundled_js_scanner(
+    tmp_path, rule_ids: list[str], enabled: str
+) -> tuple[OpenGrepScanner, Path]:
     workspace = tmp_path / "workspace"
     workspace.mkdir(parents=True, exist_ok=True)
     bundled_rules_dir = tmp_path / "bundled-rules"
@@ -384,7 +387,9 @@ def test_all_languages_scan_skips_rule_files_opengrep_cannot_load(tmp_path, monk
 
 
 def test_all_rules_and_languages_skip_rule_files_opengrep_cannot_load():
-    rule_files = Config({"all_rules_enabled": True, "all_languages_enabled": True}).build_opengrep_rules()
+    rule_files = Config(
+        {"all_rules_enabled": True, "all_languages_enabled": True}
+    ).build_opengrep_rules()
     assert "python.yml" in rule_files
     assert not {"erlang.yml", "objective-c.yml"} & set(rule_files)
 
@@ -407,7 +412,9 @@ def _custom_and_filtered_scanner(tmp_path) -> tuple[OpenGrepScanner, Path]:
     """Scan custom JavaScript and bundled Python rules with allowlists."""
     workspace = tmp_path / "workspace"
     workspace.mkdir(parents=True, exist_ok=True)
-    _write_custom_rules_file(workspace / ".socket" / "rules" / "org-rules.yml", ["org.no-eval", "org.no-innerhtml"])
+    _write_custom_rules_file(
+        workspace / ".socket" / "rules" / "org-rules.yml", ["org.no-eval", "org.no-innerhtml"]
+    )
     bundled_rules_dir = tmp_path / "bundled-rules"
     _write_rule_file(bundled_rules_dir / "javascript_typescript.yml", ["js-default-rule"])
     _write_rule_file(bundled_rules_dir / "python.yml", ["py-a", "py-b"])
@@ -436,14 +443,18 @@ def _custom_and_filtered_scanner(tmp_path) -> tuple[OpenGrepScanner, Path]:
 def _assert_all_removed(created: list[Path], bundled_rules_dir: Path) -> None:
     assert created
     assert not any(p.exists() for p in created)
-    assert sorted(p.name for p in bundled_rules_dir.iterdir()) == ["javascript_typescript.yml", "python.yml"]
+    assert sorted(p.name for p in bundled_rules_dir.iterdir()) == [
+        "javascript_typescript.yml",
+        "python.yml",
+    ]
 
 
 def test_temp_rule_paths_are_removed_when_opengrep_is_missing(tmp_path, monkeypatch):
     created = _record_temp_paths(monkeypatch)
     scanner, bundled_rules_dir = _custom_and_filtered_scanner(tmp_path)
 
-    def _missing(cmd, capture_output, text):
+    def _missing(cmd, capture_output, text, check):
+        assert check is False
         raise FileNotFoundError("opengrep")
 
     monkeypatch.setattr("socket_basics.core.connector.opengrep.subprocess.run", _missing)
@@ -458,7 +469,8 @@ def test_temp_rule_paths_are_removed_when_the_scan_raises(tmp_path, monkeypatch)
     created = _record_temp_paths(monkeypatch)
     scanner, bundled_rules_dir = _custom_and_filtered_scanner(tmp_path)
 
-    def _crash(cmd, capture_output, text):
+    def _crash(cmd, capture_output, text, check):
+        assert check is False
         raise RuntimeError("opengrep crashed")
 
     monkeypatch.setattr("socket_basics.core.connector.opengrep.subprocess.run", _crash)
@@ -476,7 +488,8 @@ def test_custom_rule_dir_is_removed_when_building_custom_rules_fails(tmp_path, m
         raise OSError("disk full")
 
     monkeypatch.setattr(
-        "socket_basics.core.connector.opengrep.custom_rules.CustomRulesBuilder._write_rule_files", _fail
+        "socket_basics.core.connector.opengrep.custom_rules.CustomRulesBuilder._write_rule_files",
+        _fail,
     )
     _mock_subprocess_run(monkeypatch, [])
     scanner.scan()

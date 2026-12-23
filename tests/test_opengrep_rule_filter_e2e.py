@@ -25,9 +25,7 @@ REQUIRE_OPENGREP_ENV = "SOCKET_BASICS_REQUIRE_OPENGREP"
 
 _HAVE_OPENGREP = shutil.which("opengrep") is not None
 if not _HAVE_OPENGREP and os.environ.get(REQUIRE_OPENGREP_ENV):
-    pytest.fail(
-        f"{REQUIRE_OPENGREP_ENV} is set but opengrep is not on PATH", pytrace=False
-    )
+    pytest.fail(f"{REQUIRE_OPENGREP_ENV} is set but opengrep is not on PATH", pytrace=False)
 
 pytestmark = pytest.mark.skipif(
     not _HAVE_OPENGREP,
@@ -48,7 +46,9 @@ debugger;
 _real_run = subprocess.run
 
 
-def _run_scan(tmp_path: Path, monkeypatch, files: dict[str, str], **overrides) -> set[tuple[str, str, str]]:
+def _run_scan(
+    tmp_path: Path, monkeypatch, files: dict[str, str], **overrides
+) -> set[tuple[str, str, str]]:
     workspace = tmp_path / "workspace"
     workspace.mkdir(exist_ok=True)
     for name, content in files.items():
@@ -60,12 +60,12 @@ def _run_scan(tmp_path: Path, monkeypatch, files: dict[str, str], **overrides) -
         result = _real_run(cmd, **kwargs)
         out_file = Path(cmd[cmd.index("--output") + 1])
         for r in json.loads(out_file.read_text() or "{}").get("results", []):
-            reported.add((Path(r["path"]).name, r["check_id"].rsplit(".", 1)[-1], r["extra"]["fingerprint"]))
+            reported.add(
+                (Path(r["path"]).name, r["check_id"].rsplit(".", 1)[-1], r["extra"]["fingerprint"])
+            )
         return result
 
-    monkeypatch.setattr(
-        "socket_basics.core.connector.opengrep.subprocess.run", _run_and_record
-    )
+    monkeypatch.setattr("socket_basics.core.connector.opengrep.subprocess.run", _run_and_record)
 
     config = Config(
         {
@@ -88,7 +88,9 @@ def _run_scan(tmp_path: Path, monkeypatch, files: dict[str, str], **overrides) -
 def _scan_findings(tmp_path: Path, monkeypatch, **overrides) -> set[tuple[str, str]]:
     return {
         (rule, fingerprint)
-        for _, rule, fingerprint in _run_scan(tmp_path, monkeypatch, {"app.js": APP_JS}, **overrides)
+        for _, rule, fingerprint in _run_scan(
+            tmp_path, monkeypatch, {"app.js": APP_JS}, **overrides
+        )
     }
 
 
@@ -128,7 +130,9 @@ def test_filtered_findings_keep_their_unfiltered_fingerprints(tmp_path, monkeypa
     if read_only:
         rules_dir = tmp_path / "installed rules"
         rules_dir.mkdir()
-        bundled_file = Path(__file__).resolve().parents[1] / "socket_basics/rules/javascript_typescript.yml"
+        bundled_file = (
+            Path(__file__).resolve().parents[1] / "socket_basics/rules/javascript_typescript.yml"
+        )
         shutil.copyfile(bundled_file, rules_dir / bundled_file.name)
         rules_dir.chmod(0o555)
         options["opengrep_rules_dir"] = str(rules_dir)
@@ -149,7 +153,13 @@ def test_c_and_cpp_allowlists_apply_to_their_own_files(tmp_path, monkeypatch):
     rules_dir = tmp_path / "rules"
     rules_dir.mkdir()
     rules = [
-        {"id": rule, "languages": ["c", "cpp"], "pattern": f"{rule}()", "message": rule, "severity": "INFO"}
+        {
+            "id": rule,
+            "languages": ["c", "cpp"],
+            "pattern": f"{rule}()",
+            "message": rule,
+            "severity": "INFO",
+        }
         for rule in ("first", "second")
     ]
     (rules_dir / "c_cpp.yml").write_text(json.dumps({"rules": rules}), encoding="utf-8")

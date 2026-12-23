@@ -147,7 +147,7 @@ def test_scoring_gives_up_after_the_last_transient_failure():
 
     def always_times_out(purls, token):
         calls.append(1)
-        raise APITimeout()
+        raise APITimeout
 
     result, error = check_core_tools.score_purls_with_retry(
         ["p"], "token", analyze=always_times_out, sleep=lambda _: None
@@ -286,7 +286,7 @@ def test_build_reports_critical_pin_when_another_pin_exhausts_rescores(
         calls.append(purls)
         if len(calls) == 1:
             return {PINNED: _row("pending"), sdk_purl: {**_row(), "critical": ["test-alert"]}}
-        raise APIBadGateway()
+        raise APIBadGateway
 
     report = tmp_path / "report.json"
     output = tmp_path / "github-output"
