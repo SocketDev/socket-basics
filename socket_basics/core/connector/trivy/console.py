@@ -31,17 +31,12 @@ def format_notifications(mapping: Dict[str, Any], item_name: str, scan_type: str
                 message = str(alert.get('description', ''))
                 resolution = str(props.get('resolution', ''))
                 
-                rule_info = f"{rule_id}|{message}|{resolution}"
-                package_groups[rule_id][severity].add(rule_info)
+                package_groups[rule_id][severity].add((message, resolution))
         
         for rule_id, severity_dict in package_groups.items():
             for severity in sorted(severity_dict.keys(), key=lambda s: severity_order.get(s, 4)):
-                rule_infos = list(severity_dict[severity])
-                for rule_info in rule_infos:
-                    parts = rule_info.split('|', 2)
-                    if len(parts) >= 3:
-                        _, message, resolution = parts
-                        rows.append([rule_id, severity, message, resolution])
+                for message, resolution in severity_dict[severity]:
+                    rows.append([rule_id, severity, message, resolution])
         
         headers = ['Rule ID', 'Severity', 'Message', 'Resolution']
         

@@ -91,3 +91,40 @@ def test_trivy_disabled_ids_remain_in_facts_and_do_not_block_or_notify(tmp_path,
     assert 'CVE-2025-12345' not in pr
     assert 'DS-0001' in pr
     assert 'CVE-2025-12346' in pr
+
+
+def test_trivy_dockerfile_notifications_preserve_shell_pipes(tmp_path):
+    scanner = TrivyScanner(Config({'workspace': str(tmp_path)}))
+    message = "Missing flag in 'apt-get install -y git || true'"
+    resolution = "Use 'apt-get install --no-install-recommends -y git | tee install.log'"
+    snippet = 'RUN apt-get install -y git || true'
+    alert = scanner._create_dockerfile_alert(
+        {'ID': 'DS-0029', 'Severity': 'HIGH', 'Message': message, 'Resolution': resolution},
+        'Dockerfile',
+    )
+    alert['props']['detailedReport']['content'] = f'```dockerfile\n{snippet}\n```'
+    notifications = scanner.generate_notifications(
+        [{'id': 'dockerfile', 'alerts': [alert]}], 'Dockerfile', 'dockerfile'
+    )
+    content = {name: items[0]['content'] for name, items in notifications.items()}
+
+    result = json.loads(content['json'])['results'][0]
+    assert result['message'] == message
+    assert result['resolution'] == resolution
+    assert f'Message: {message}\nResolution: {resolution}' in content['slack']
+    assert f'**Message:** {message}\n\n**Resolution:** {resolution}' in content['msteams']
+    assert f'| {message} | {resolution} |' in content['console']
+    assert f'message={message} resolution={resolution}' in content['sumologic']
+
+    cells = content['jira']['content'][0]['content'][1]['content']
+    message_blocks = cells[2]['content'][0]['content']
+    assert message_blocks[0]['content'][0]['text'] == message
+    assert message_blocks[1]['content'][0]['text'] == snippet
+    assert cells[3]['content'][0]['content'][0]['text'] == resolution
+
+    finding = notifications['webhook'][0]['findings'][0]
+    assert finding['message'] == message
+    assert finding['resolution'] == resolution
+    table_fields = message.replace('|', r'\|') + ' | ' + resolution.replace('|', r'\|')
+    for notifier in ('webhook', 'ms_sentinel'):
+        assert f'DS-0029 | high | {table_fields}' in content[notifier]

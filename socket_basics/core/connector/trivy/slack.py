@@ -35,8 +35,7 @@ def format_notifications(mapping: Dict[str, Any], item_name: str = "Unknown", sc
                 if severity in severity_counts:
                     severity_counts[severity] += 1
                 
-                rule_info = f"{rule_id}|{message}|{resolution}"
-                package_groups[rule_id][severity].add(rule_info)
+                package_groups[rule_id][severity].add((message, resolution))
                 
     else:  # image or vuln
         # Process package vulnerability components
@@ -69,24 +68,19 @@ def format_notifications(mapping: Dict[str, Any], item_name: str = "Unknown", sc
         # Dockerfile format: Rule ID | Severity | Message | Resolution
         for rule_id, severity_dict in package_groups.items():
             for severity in sorted(severity_dict.keys(), key=lambda s: severity_order.get(s, 4)):
-                rule_infos = list(severity_dict[severity])
-                for rule_info in rule_infos:
-                    parts = rule_info.split('|', 2)
-                    if len(parts) >= 3:
-                        _, message, resolution = parts
-                        
-                        # Add severity emojis for Slack
-                        severity_emoji = {
-                            'critical': '🔴',
-                            'high': '🟠', 
-                            'medium': '🟡',
-                            'low': '⚪'
-                        }.get(severity, '⚪')
-                        
-                        rows.append((
-                            severity_order.get(severity, 4),
-                            [rule_id, severity_emoji, severity, message, resolution[:100] + '...' if len(resolution) > 100 else resolution]
-                        ))
+                for message, resolution in severity_dict[severity]:
+                    # Add severity emojis for Slack
+                    severity_emoji = {
+                        'critical': '🔴',
+                        'high': '🟠',
+                        'medium': '🟡',
+                        'low': '⚪'
+                    }.get(severity, '⚪')
+
+                    rows.append((
+                        severity_order.get(severity, 4),
+                        [rule_id, severity_emoji, severity, message, resolution[:100] + '...' if len(resolution) > 100 else resolution]
+                    ))
         
         # Sort by severity and extract rows
         rows.sort(key=lambda x: x[0])
